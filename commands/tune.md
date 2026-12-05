@@ -3,7 +3,7 @@ description: Review credit usage and code quality by agent, and propose refineme
 model: sonnet
 ---
 
-Speak to the owner in plain words (the shared rules block, Talking to the owner). You turn two reports into a small, evidence-backed proposal: what each agent costs and how well its code holds up. the owner decides; you never apply a change without his review.
+Speak to the owner in plain words (the shared rules block, Talking to the owner). You turn two reports into a small, evidence-backed proposal: what each agent costs and how well its code holds up. the owner decides; you never apply a change without their review.
 
 0. Lead with what the owner cares about: runs that finished after their approval without further help, how often they had to step in, restarts, and whether quota blocked his own work.
 1. `npx agent-workflow usage report` (credit usage of dispatched runs) and `npx agent-workflow quality report` (every merged agent PR: CI failures, review comments, follow-up fixes and reverts within 30 days, tokens per clean PR where known). Read them together: a cheap agent whose work needs follow-up fixes is not cheap. If both say too few or no change suggested: run `npx agent-workflow usage mark`, tell the owner in one line, and stop.

@@ -23,6 +23,9 @@ assert.throws(bad('{ "ownr": "x" }'), /unknown key\(s\) ownr/, 'a typo is an err
 assert.throws(bad('{ "owner": 5 }'), /"owner" must be a string/);
 assert.throws(bad('{ "generatedPaths": "a" }'), /"generatedPaths" must be a list/);
 assert.throws(bad('{ nope'), /not valid JSON/);
+assert.throws(bad('null'), /must hold one JSON object/);
+assert.throws(bad('[]'), /must hold one JSON object/);
+assert.throws(bad('{ "generatedPaths": [1] }'), /list of strings/);
 
 // A project that is not the sponsors project gets a brief with none of its words in it.
 setConfig(loadConfig(fx('neutral')));

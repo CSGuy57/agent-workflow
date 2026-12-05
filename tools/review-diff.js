@@ -284,7 +284,7 @@ function reviewModel(reviewer, opts) {
 // SYSTEM owns its folder, so this turn cap is not applied there; the time limit and the AI Studio spend cap still are.
 function reviewerEnv(reviewer, dir = os.tmpdir()) {
   if (reviewer !== 'gemini') return {};
-  const file = path.join(dir, 'mrt-review-gemini-settings.json');
+  const file = path.join(dir, 'agent-workflow-review-gemini-settings.json');
   fs.writeFileSync(file, JSON.stringify({ model: { maxSessionTurns: GEMINI_MAX_TURNS } }, null, 2));
   return { GEMINI_CLI_SYSTEM_SETTINGS_PATH: file };
 }

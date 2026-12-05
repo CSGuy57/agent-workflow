@@ -15,7 +15,7 @@ assert.equal(pkg.bin['agent-workflow'], 'bin/agent-workflow.js');
 
 // Every `npx agent-workflow <tool>` a command or skill names exists in the CLI.
 const cli = read('bin/agent-workflow.js');
-for (const f of ['commands/dispatch.md', 'commands/tune.md', 'skills/agent-ops/SKILL.md']) {
+for (const f of ['commands/dispatch.md', 'commands/tune.md', 'commands/handoff.md', 'commands/pickup.md', 'skills/agent-ops/SKILL.md']) {
   const text = read(f);
   for (const [, tool] of text.matchAll(/npx agent-workflow (\w+)/g)) assert.match(cli, new RegExp(`\\b${tool}:`), `${f}: ${tool} is a CLI tool`);
   for (const word of [/\bDan\b/, /clasp/i, /workbook/i, /docs\//, /AGENTS\.md/]) assert.doesNotMatch(text, word, `${f} has no ${word}`);

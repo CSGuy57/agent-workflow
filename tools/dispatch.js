@@ -187,7 +187,7 @@ function buildBrief({ agent, phase, tier, branch, pr, note, minutes, read, takeo
   const files = (read || []).map(f => `\`${f}\``).join(', ');
   const commits = AGENT_COMMITS[agent];
   const cfg = config();
-  const never = ['push', 'merge', 'tag', ...cfg.forbiddenActions, `edit \`${cfg.handoffFile}\` or \`${cfg.agentsFile}\``, 'or change files outside this worktree'].join(', ').replace(', or change', ', or change');
+  const never = ['push', 'merge', 'tag', ...cfg.forbiddenActions, `edit \`${cfg.handoffFile}\` or \`${cfg.agentsFile}\``, 'or change files outside this worktree'].join(', ');
   const sopText = cfg.sopDocs.length ? `, and update the ${cfg.sopDocs.map(d => `\`${d}\``).join(' or ')} section the phase names, if any` : '';
   const refDocs = cfg.referenceDocs.map(d => `\`${d}\``).join(' or ');
   return `# Dispatched task: Phase ${phase} (${agent}, tier ${tier})
@@ -199,7 +199,7 @@ You are the backup: a first run by ${takeover.agent} stopped (${takeover.reason}
 ${agent === 'antigravity' ? `
 Your commands run in a sandbox (PowerShell): no network, no writes outside this worktree, and git does not work there at all (not even \`git status\`). **A tool call that needs a permission ends the whole run at once:** never write outside the worktree, never ask to run a command outside the sandbox, and never use web, browser or MCP tools. **Change files only with your file edit tools, never with a shell command or script:** PowerShell rewrites these UTF-8 files in the wrong encoding.
 ` : ''}
-1. Read \`${cfg.agentsFile}\` (unless your tool loads it already), and in \`${cfg.planFile}\` only the **Phase ${phase}** section (search for its heading). ${files ? `The work is in ${files}: read those, and other files only where a step or one of those files sends you. Do not search the whole repository.` : 'Read only the files its steps name.'} ${refDocs ? `Open ${refDocs} only at the sections the phase names.` : ''}
+1. Read \`${cfg.agentsFile}\` (unless your tool loads it already), and in \`${cfg.planFile}\` only the **Phase ${phase}** section (search for its heading). ${files ? `The work is in ${files}: read those, and other files only where a step or one of those files sends you. Do not search the whole repository.` : 'Read only the files its steps name.'}${refDocs ? ' ' :''}${refDocs ? `Open ${refDocs} only at the sections the phase names.` : ''}
 2. Do the phase's steps in order, ${commits ? 'one task per commit, `npm test` before each commit' : '`npm test` after each task. **Do not commit or run any git command that writes** (add, commit, stash): your sandbox cannot write git\'s files, and the dispatcher commits your work after the run'}. When the phase is done, tick it in the phase list and add its **Done** line in \`${cfg.planFile}\`${sopText}. Never edit \`${cfg.agentsFile}\`: a shared rule the work changes goes under **Open questions** in \`RESULT.md\` as one line for ${cfg.owner}.${note ? `\n   Note from the dispatcher: ${note}` : ''}
 3. Never ${never}. The dispatcher pushes your ${commits ? 'commits' : 'work'}. Never delete, skip or weaken an existing test to make \`npm test\` pass: a test that seems wrong is a reason to stop (step 4).
 4. Stop, and write \`.dispatch/BLOCKED.md\` (what you did, the exact question or human step, the files involved), when the phase needs a design pass or an answer from ${cfg.owner}, a step needs a live system, a deploy or an account action, the same test fails twice, or the work would go beyond the files the phase names.
@@ -581,7 +581,7 @@ function main(argv) {
   let pr = prFor(branch);
   const who = `${agent}${account ? ` (${account} account)` : ''}`;
   if (!pr) {
-    const body = `**Goal:** Phase ${phase} (\`docs/PLAN.md\`), dispatched to ${who} headless, tier ${tier}` +
+    const body = `**Goal:** Phase ${phase} (\`${config().planFile}\`), dispatched to ${who} headless, tier ${tier}` +
       `${first ? `, as the backup for ${first.branch} (${takeover.reason}; PR #${first.run.pr})` : ''}.\n\n**Status:** running. The dispatcher replaces this body with the agent's result.`;
     pr = JSON.parse(gh(['api', `repos/${remote.owner}/${remote.repo}/pulls`, '-f', `title=Phase ${phase} (${agent}${first ? ', backup' : ''})`,
       '-f', `head=${branch}`, '-f', 'base=main', '-F', 'draft=true', '-F', 'body=@-'], body));

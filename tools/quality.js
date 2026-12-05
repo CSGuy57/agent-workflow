@@ -71,7 +71,7 @@ function qualityFindings(outcomes, tokensByPr = {}) {
       out.push(`**${g.agent} at ${g.tier}** averages ${g.ciFailures.toFixed(1)} commit(s) per PR that fail CI. Consider requiring the full \`npm test\` (and \`npm run test:smoke\` for page work) before every commit in its brief or instructions.`);
     }
     if (g.comments >= 6) {
-      out.push(`**${g.agent} at ${g.tier}** draws ${g.comments.toFixed(1)} review comments per PR. Read a few: repeated themes belong in \`AGENTS.md\` rules or the phase steps, so the agent gets them right first time.`);
+      out.push(`**${g.agent} at ${g.tier}** draws ${g.comments.toFixed(1)} review comments per PR. Read a few: repeated themes belong in \`${config().agentsFile}\` rules or the phase steps, so the agent gets them right first time.`);
     }
   }
   for (const tier of new Set(groups.map(g => g.tier))) {
