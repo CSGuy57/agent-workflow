@@ -1,4 +1,6 @@
 // tools/dispatch.js: inputs, the brief, agent command lines, launcher scripts and run state (no git, gh or agents).
+const { setConfig, loadConfig } = require('../tools/config');
+setConfig(loadConfig(require('node:path').join(__dirname, 'fixtures', 'project')));
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');

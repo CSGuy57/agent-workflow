@@ -1,0 +1,7 @@
+{
+  "owner": "Dan",
+  "referenceDocs": ["docs/ARCHITECTURE.md", "docs/DECISIONS.md"],
+  "sopDocs": ["docs/WEBAPP_SOP.md"],
+  "generatedPaths": ["sponsor-workbook/webapp.html", "sponsor-workbook/shared_generated.gs", "student-portal/Shared.gs", "package-lock.json"],
+  "forbiddenActions": ["run `clasp`", "touch a live workbook"]
+}

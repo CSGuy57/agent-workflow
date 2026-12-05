@@ -1,3 +1,5 @@
+const { setConfig, loadConfig } = require('../tools/config');
+setConfig(loadConfig(require('node:path').join(__dirname, 'fixtures', 'project')));
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');

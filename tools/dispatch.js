@@ -20,6 +20,7 @@ const { spawn, spawnSync } = require('node:child_process');
 const { parseArgs } = require('node:util');
 const { parseWorktrees, parseRemote } = require('./status');
 const usage = require('./usage');
+const { config } = require('./config');
 
 const AGENTS = ['codex', 'antigravity', 'claude'];
 const TIERS = ['light', 'standard', 'high-risk'];
@@ -106,7 +107,7 @@ function pickModel(agent, tier, override) {
 function phaseRole(planText, phase) {
   const esc = String(phase).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const line = String(planText).split(/\r?\n/).find(l => new RegExp(`\\*\\*Phase ${esc}\\.\\*\\*`).test(l) && /\*\*Tier:\*\*/.test(l));
-  if (!line) return { error: `Phase ${phase} has no entry with a Tier in docs/PLAN.md's phase list: pass --agent and --tier.` };
+  if (!line) return { error: `Phase ${phase} has no entry with a Tier in ${config().planFile}'s phase list: pass --agent and --tier.` };
   const tier = (line.match(/\*\*Tier:\*\*\s*(light|standard|high-risk)/i) || [, 'standard'])[1].toLowerCase();
   const kind = tier === 'high-risk' ? 'high-risk'
     : /needs a design pass|run interactively/i.test(line) ? 'design'
@@ -144,7 +145,7 @@ function checkAccount(account, auth = claudeAuth) {
   const dir = ACCOUNTS[account];
   if (!dir) return { error: `No Claude account ${account}.` };
   const them = auth(dir);
-  if (!them || !them.loggedIn) return { error: `The ${account} Claude account is not signed in on this laptop (${dir}): Dan signs in once (docs/OPERATIONS.md, Dispatch).` };
+  if (!them || !them.loggedIn) return { error: `The ${account} Claude account is not signed in on this laptop (${dir}): ${config().owner} signs in once.` };
   const mine = auth(null);
   if (!mine || !mine.orgId) return { error: 'Cannot read the personal Claude account\'s organization, so cannot tell the two apart.' };
   if (!them.orgId) return { error: `Cannot read the ${account} account's organization (${dir}), so cannot tell it from the personal one.` };
@@ -167,7 +168,7 @@ function describeRun(phase, p) {
   const b = p.backup && proposeRun(p.kind, p.tier, true);
   return `Phase ${phase}: ${p.kind} (${p.tier}). ${p.agent}${acct(p)}, ${p.model || 'its own default model'}, effort ${p.effort || 'its own default'}, ` +
     `stopped after ${p.minutes} minutes${p.usd ? ` or $${p.usd}` : ''}. ` +
-    (b ? `Backup if it fails or runs out of quota: ${b.agent}${acct(b)}, ${b.model}, effort ${b.effort}; then Dan.` : 'No backup: then Dan.');
+    (b ? `Backup if it fails or runs out of quota: ${b.agent}${acct(b)}, ${b.model}, effort ${b.effort}; then ${config().owner}.` : `No backup: then ${config().owner}.`);
 }
 
 // The backup's notes from the first run (s: its runState; read: a file in its .dispatch folder, or null): its
@@ -185,6 +186,10 @@ function takeoverNotes(s, read) {
 function buildBrief({ agent, phase, tier, branch, pr, note, minutes, read, takeover }) {
   const files = (read || []).map(f => `\`${f}\``).join(', ');
   const commits = AGENT_COMMITS[agent];
+  const cfg = config();
+  const never = ['push', 'merge', 'tag', ...cfg.forbiddenActions, `edit \`${cfg.handoffFile}\` or \`${cfg.agentsFile}\``, 'or change files outside this worktree'].join(', ').replace(', or change', ', or change');
+  const sopText = cfg.sopDocs.length ? `, and update the ${cfg.sopDocs.map(d => `\`${d}\``).join(' or ')} section the phase names, if any` : '';
+  const refDocs = cfg.referenceDocs.map(d => `\`${d}\``).join(' or ');
   return `# Dispatched task: Phase ${phase} (${agent}, tier ${tier})
 
 You run headless: nobody can answer a question until you finish. Work only in this worktree, on branch \`${branch}\`${pr ? `; draft PR #${pr} already claims it` : ''}.${minutes ? ` The run is stopped after ${minutes} minutes${commits ? ', uncommitted work lost: commit each finished task, and' : ': finish one task at a time, and'} write \`.dispatch/RESULT.md\` (step 5) before then.` : ''}${takeover ? `
@@ -194,10 +199,10 @@ You are the backup: a first run by ${takeover.agent} stopped (${takeover.reason}
 ${agent === 'antigravity' ? `
 Your commands run in a sandbox (PowerShell): no network, no writes outside this worktree, and git does not work there at all (not even \`git status\`). **A tool call that needs a permission ends the whole run at once:** never write outside the worktree, never ask to run a command outside the sandbox, and never use web, browser or MCP tools. **Change files only with your file edit tools, never with a shell command or script:** PowerShell rewrites these UTF-8 files in the wrong encoding.
 ` : ''}
-1. Read \`AGENTS.md\` (unless your tool loads it already), and in \`docs/PLAN.md\` only the **Phase ${phase}** section (search for its heading). ${files ? `The work is in ${files}: read those, and other files only where a step or one of those files sends you. Do not search the whole repository.` : 'Read only the files its steps name.'} Open \`docs/ARCHITECTURE.md\` or \`docs/DECISIONS.md\` only at the sections the phase names.
-2. Do the phase's steps in order, ${commits ? 'one task per commit, `npm test` before each commit' : '`npm test` after each task. **Do not commit or run any git command that writes** (add, commit, stash): your sandbox cannot write git\'s files, and the dispatcher commits your work after the run'}. When the phase is done, tick it in the phase list and add its **Done** line in \`docs/PLAN.md\`, and update the \`docs/WEBAPP_SOP.md\` section the phase names, if any. Never edit \`AGENTS.md\`: a shared rule the work changes goes under **Open questions** in \`RESULT.md\` as one line for Dan.${note ? `\n   Note from the dispatcher: ${note}` : ''}
-3. Never push, merge, tag, run \`clasp\`, touch a live workbook, edit \`HANDOFF.md\` or \`AGENTS.md\`, or change files outside this worktree. The dispatcher pushes your ${commits ? 'commits' : 'work'}. Never delete, skip or weaken an existing test to make \`npm test\` pass: a test that seems wrong is a reason to stop (step 4).
-4. Stop, and write \`.dispatch/BLOCKED.md\` (what you did, the exact question or human step, the files involved), when the phase needs a design pass or an answer from Dan, a step needs a live workbook, a deploy or an account action, the same test fails twice, or the work would go beyond the files the phase names.
+1. Read \`${cfg.agentsFile}\` (unless your tool loads it already), and in \`${cfg.planFile}\` only the **Phase ${phase}** section (search for its heading). ${files ? `The work is in ${files}: read those, and other files only where a step or one of those files sends you. Do not search the whole repository.` : 'Read only the files its steps name.'} ${refDocs ? `Open ${refDocs} only at the sections the phase names.` : ''}
+2. Do the phase's steps in order, ${commits ? 'one task per commit, `npm test` before each commit' : '`npm test` after each task. **Do not commit or run any git command that writes** (add, commit, stash): your sandbox cannot write git\'s files, and the dispatcher commits your work after the run'}. When the phase is done, tick it in the phase list and add its **Done** line in \`${cfg.planFile}\`${sopText}. Never edit \`${cfg.agentsFile}\`: a shared rule the work changes goes under **Open questions** in \`RESULT.md\` as one line for ${cfg.owner}.${note ? `\n   Note from the dispatcher: ${note}` : ''}
+3. Never ${never}. The dispatcher pushes your ${commits ? 'commits' : 'work'}. Never delete, skip or weaken an existing test to make \`npm test\` pass: a test that seems wrong is a reason to stop (step 4).
+4. Stop, and write \`.dispatch/BLOCKED.md\` (what you did, the exact question or human step, the files involved), when the phase needs a design pass or an answer from ${cfg.owner}, a step needs a live system, a deploy or an account action, the same test fails twice, or the work would go beyond the files the phase names.
 5. Finish (done or blocked) by writing \`.dispatch/RESULT.md\` in the PR-body format: **Goal**, **Done** (${commits ? 'commit SHAs' : 'each finished task and its files'}), **User-facing change** (one plain sentence, or "none"), **Verification** (test results; evidence: unit tests / local preview), **Next step** (exact task and files), **Open questions**. ${commits ? 'Never commit anything under `.dispatch/`.' : 'Its first line is a one-line summary of the work: the dispatcher uses it as the commit message.'}
 `;
 }
@@ -421,7 +426,7 @@ function main(argv) {
     if (r.error || r.status !== 0) throw new Error(`gh ${args.slice(0, 2).join(' ')}: ${(r.stderr || r.stdout || r.error).toString().trim()}`);
     return r.stdout;
   };
-  const planText = () => fs.readFileSync(path.join(top, 'docs', 'PLAN.md'), 'utf8');
+  const planText = () => fs.readFileSync(path.join(top, config().planFile), 'utf8');
   const npmTest = cwd => spawnSync(WINDOWS ? 'cmd.exe' : 'npm', WINDOWS ? ['/d', '/c', 'npm.cmd test'] : ['test'], { cwd, encoding: 'utf8', windowsHide: true });
   const prFor = branch => JSON.parse(gh(['api', `repos/${remote.owner}/${remote.repo}/pulls?state=open&per_page=100`]))
     .find(p => p.head && p.head.ref === branch);
@@ -489,11 +494,11 @@ function main(argv) {
     const s = runState(first.path);
     if (!s || !['failed', 'quota'].includes(s.state)) {
       throw new Error(`A backup starts only after a failed or quota run; wt-${topic} is ${s ? s.state : 'not a dispatched run'}` +
-        `${s && s.state === 'blocked' ? ' (a blocked run needs Dan\'s answer, not a backup)' : ''}.`);
+        `${s && s.state === 'blocked' ? ` (a blocked run needs ${config().owner}'s answer, not a backup)` : ''}.`);
     }
-    if (s.backupOf) throw new Error(`wt-${topic} was already the backup (for ${s.backupOf}): one backup per role, so this phase goes to Dan.`);
+    if (s.backupOf) throw new Error(`wt-${topic} was already the backup (for ${s.backupOf}): one backup per role, so this phase goes to ${config().owner}.`);
     const kind = s.kind || phaseRole(planText(), s.phase).kind;
-    if (!kind || !ROLES[kind] || ROLES[kind].interactive) throw new Error(`No backup role for Phase ${s.phase}: it goes to Dan.`);
+    if (!kind || !ROLES[kind] || ROLES[kind].interactive) throw new Error(`No backup role for Phase ${s.phase}: it goes to ${config().owner}.`);
     chosen = proposeRun(kind, s.tier, true);
     phase = s.phase;
     // The first run's --read and --note carry over (a "stop before step N" Dan approved), unless given again.
@@ -515,7 +520,7 @@ function main(argv) {
     if (o.tier && !TIERS.includes(o.tier)) throw new Error(`--tier must be one of ${TIERS.join(', ')}.`);
     chosen = proposeRun(role.kind, o.tier || role.tier);
     if (chosen.interactive) {
-      throw new Error(`Phase ${o.phase} is ${role.kind} work (${ROLES[role.kind].what}): personal Claude runs it interactively with Dan, not /dispatch.`);
+      throw new Error(`Phase ${o.phase} is ${role.kind} work (${ROLES[role.kind].what}): personal Claude runs it interactively with ${config().owner}, not /dispatch.`);
     }
   }
   const agent = chosen.agent, tier = chosen.tier;
@@ -528,7 +533,7 @@ function main(argv) {
   const existing = trees.find(t => t.branch === branch);
   const dir = existing ? existing.path : wt;
   if (first && (existing || fs.existsSync(wt) || run('git', ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], top).status === 0)) {
-    throw new Error(`${branch} or ${wt} exists already: a backup starts only on a fresh branch from ${first.branch}'s last commit. Remove the old one first (Dan's call).`);
+    throw new Error(`${branch} or ${wt} exists already: a backup starts only on a fresh branch from ${first.branch}'s last commit. Remove the old one first (${config().owner}'s call).`);
   }
   const picked = pickModel(agent, tier, o.model || chosen.model);
   if (picked.error) throw new Error(picked.error);

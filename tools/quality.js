@@ -9,6 +9,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { agentOf, parseRemote } = require('./status');
 const usage = require('./usage');
+const { config } = require('./config');
 
 const WINDOW_DAYS = 30;      // follow-up fixes and reverts count this long after a merge
 const LOOKBACK_DAYS = 120;   // PRs merged longer ago than this are left out of the report
@@ -120,7 +121,7 @@ function main([action]) {
   const since = new Date(Date.now() - LOOKBACK_DAYS * 86400000);
   const mainLog = git(root, 'log', 'origin/main', `--since=${since.toISOString()}`, '--format=%H%x1f%cI%x1f%s%x1f%b%x1e')
     .split('\x1e').map(s => s.trim()).filter(Boolean).map(s => { const [sha, date, subject, body] = s.split('\x1f'); return { sha, date, subject, body: body || '' }; });
-  const plan = fs.readFileSync(path.join(root, 'docs', 'PLAN.md'), 'utf8');
+  const plan = fs.readFileSync(path.join(root, config().planFile), 'utf8');
   const cacheFile = path.join(gitDir, CACHE);
   let cache = {};
   try { cache = JSON.parse(fs.readFileSync(cacheFile, 'utf8')); } catch { cache = {}; }

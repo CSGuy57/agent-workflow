@@ -18,12 +18,7 @@ const CLAUDE_REVIEW_MODEL = 'sonnet';
 const CLAUDE_REVIEW_USD = { routine: 3, 'high-risk': 5 };   // Dan, 2026-12-05: $1 ran out on a 79 KB diff; tune from the ledger
 const REVIEW_TIMEOUT_MS = 10 * 60 * 1000;
 
-const GENERATED_PATHS = [
-  'sponsor-workbook/webapp.html',
-  'sponsor-workbook/shared_generated.gs',
-  'student-portal/Shared.gs',
-  'package-lock.json'
-];
+const { config } = require('./config');
 const MAX_DIFF_BYTES = 180000;
 const DEFAULT_MONTHLY_CREDITS = 1500;
 const EFFORT_CREDIT_BUFFER = { lite: 35, balanced: 180 };
@@ -33,7 +28,7 @@ const normalizePath = p => String(p || '').replace(/\\/g, '/').replace(/^\.\//, 
 function isGeneratedPath(filePath) {
   const p = normalizePath(filePath);
   if (!p) return false;
-  if (GENERATED_PATHS.includes(p)) return true;
+  if (config().generatedPaths.includes(p)) return true;
   if (/(?:^|\/)(?:dist|build)\//.test(p)) return true;
   return /\.(?:lock|min\.js|min\.css|map|svg)$/i.test(p);
 }
@@ -565,7 +560,7 @@ async function main(argv = process.argv.slice(2)) {
     return 0;
   }
 
-  const agentsPath = path.join(repoRoot, 'AGENTS.md');
+  const agentsPath = path.join(repoRoot, config().agentsFile);
   const checklist = fs.existsSync(agentsPath) ? extractChecklist(fs.readFileSync(agentsPath, 'utf8')) : '';
   const prompt = buildPrompt({ base, branch, codeFiles, docFiles, generatedFiles, checklist, diff });
   const review = (who, model) => {
@@ -631,7 +626,6 @@ if (require.main === module) {
 }
 
 module.exports = {
-  GENERATED_PATHS,
   MAX_DIFF_BYTES,
   DEFAULT_MONTHLY_CREDITS,
   EFFORT_CREDIT_BUFFER,
