@@ -7,6 +7,7 @@
 // Needs git; open PRs come from `gh api` (REST), and without gh the PR column says so instead of failing.
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
+const { config } = require('./config');
 
 const MAX_IN_FLIGHT = 3;
 // A worktree whose first unmerged commit is older than this needs a draft PR (Phase 78, 7: a claim is for work that
@@ -101,7 +102,7 @@ function parseMerges(text) {
     });
 }
 
-function render(report, merges = []) {
+function render(report, merges = [], extra = []) {
   const out = [table(report.rows, [['where', 'Worktree'], ['branch', 'Branch'], ['agent', 'Agent'], ['ahead', 'Ahead'],
     ['pushed', 'Pushed'], ['dirty', 'Uncommitted'], ['pr', 'PR'], ['run', 'Dispatched'], ['last', 'Last commit']])];
   if (report.remoteOnly.length) {
@@ -111,8 +112,21 @@ function render(report, merges = []) {
   out.push('', `In flight: ${report.inFlight} of ${MAX_IN_FLIGHT}.` +
     (report.releases.length ? ` Release in progress: ${report.releases.map(p => `#${p.number} (${agentOf(p.branch) || p.branch})`).join(', ')}.` : ' No release in progress.'));
   if (merges.length) out.push('', 'Last merges to main:', ...merges.map(m => '  ' + m));
-  out.push(...(report.warnings.length ? ['', 'Check:', ...report.warnings.map(w => '  ! ' + w)] : ['', 'All rule checks pass.']));
+  const warnings = [...report.warnings, ...extra];
+  out.push(...(warnings.length ? ['', 'Check:', ...warnings.map(w => '  ! ' + w)] : ['', 'All rule checks pass.']));
   return out.join('\n');
+}
+
+// Extra warnings from the project's own module (`statusChecks` in agent-workflow.json): a function receiving
+// { git, base, root } and returning a list of strings. A failing check is itself a warning, never a crash.
+function projectChecks(root, git) {
+  const file = config().statusChecks;
+  if (!file) return [];
+  try {
+    const fn = require(path.join(root, file));
+    const out = (typeof fn === 'function' ? fn : fn.statusChecks)({ git: (...args) => git(root, ...args), base: BASE, root });
+    return Array.isArray(out) ? out.map(String) : [];
+  } catch (e) { return [`The project's status checks (${file}) failed: ${e.message}`]; }
 }
 
 function main(argv) {
@@ -156,7 +170,7 @@ function main(argv) {
   // %b is the PR title for a GitHub merge commit; only its first line is kept (one merge per line of output).
   const merges = (git(root, 'log', '--merges', '--first-parent', `-${RECENT_MERGES}`, '--format=%cs%x09%s%x09%b%x00', BASE) || '')
     .split('\0').map(m => m.trim().split('\n')[0]).filter(Boolean).join('\n');
-  console.log(render(buildReport(trees, prs), parseMerges(merges)));
+  console.log(render(buildReport(trees, prs), parseMerges(merges), projectChecks(root, git)));
   try {
     const usage = require('./usage');
     const dir = path.resolve(root, git(root, 'rev-parse', '--git-common-dir'));
@@ -166,7 +180,7 @@ function main(argv) {
 }
 
 // Exported before main runs: tools/dispatch.js, loaded during main, reads these.
-module.exports = { MAX_IN_FLIGHT, CLAIM_AFTER_MS, parseWorktrees, parseRemote, agentOf, isRelease, buildReport, parseMerges, render };
+module.exports = { MAX_IN_FLIGHT, CLAIM_AFTER_MS, parseWorktrees, parseRemote, agentOf, isRelease, buildReport, parseMerges, render, projectChecks };
 
 if (require.main === module) {
   try { process.exitCode = main(process.argv.slice(2)); }

@@ -33,6 +33,7 @@ assert.deepEqual(phaseRole(PLAN, '78'), { kind: 'design', tier: 'standard' });
 assert.deepEqual(phaseRole(PLAN, '80'), { kind: 'mechanical', tier: 'light' });
 assert.match(phaseRole(PLAN, '7').error, /no entry with a Tier/, '7 is not 74a or 78');
 // The real plan parses: every phase in its list gets a kind.
+assert.match(describeRun('69', proposeRun('design', 'standard')), /Run interactively: claude on the personal account, sonnet, effort high; not dispatched/);
 const realPlan = fs.readFileSync(path.join(__dirname, 'fixtures', 'project', 'docs', 'PLAN.md'), 'utf8');
 for (const [, n] of realPlan.matchAll(/^\S.*?\*\*Phase (\d+[a-z]?)\.\*\*.*\*\*Tier:\*\*/gm)) assert.ok(ROLES[phaseRole(realPlan, n).kind], `Phase ${n} has a role`);
 

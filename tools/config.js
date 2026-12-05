@@ -9,6 +9,7 @@ const DEFAULTS = {
   planFile: 'docs/PLAN.md',                            // phase list with "**Phase N.** ... **Tier:** standard"
   agentsFile: 'AGENTS.md',                             // shared rules; its "PR Review Checklist" feeds the reviewer
   handoffFile: 'HANDOFF.md',                           // live-state file agents must not edit
+  statusChecks: '',                                    // a module in the project (relative path) whose function returns extra `status` warnings
   sopDocs: [],                                         // docs a finished phase updates at the section it names
   referenceDocs: [],                                   // docs agents open only at the section a phase names
   generatedPaths: ['package-lock.json'],               // files a review skips
@@ -40,6 +41,7 @@ function parseConfig(text, label) {
     if (Array.isArray(v) && v.some(x => typeof x !== 'string')) throw new Error(`${label}: "${k}" must be a list of strings.`);
   }
   for (const k of PATH_KEYS) if (k in given && !safeRelative(given[k])) throw new Error(`${label}: "${k}" must be a relative path inside the project.`);
+  if (given.statusChecks && !safeRelative(given.statusChecks)) throw new Error(`${label}: "statusChecks" must be a relative path inside the project.`);
   for (const k of ['referenceDocs', 'sopDocs']) for (const p of given[k] || []) if (!safeRelative(p)) throw new Error(`${label}: "${k}" entry "${p}" must be a relative path inside the project.`);
   for (const t of given.claudeTools || []) if (!SAFE_TOOL.test(t)) throw new Error(`${label}: claudeTools entry "${t}" must look like Bash(npm run <script>) or Bash(node <file>.js): a bare node or npm run would let headless Claude run anything.`);
   const out = { ...DEFAULTS, ...given };

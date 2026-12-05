@@ -69,3 +69,5 @@ setConfig({ generatedPaths: ['agent-workflow.json'] });
 assert.equal(isGeneratedPath('agent-workflow.json'), false, 'agent-workflow.json is always reviewable');
 setConfig();
 console.log('config hardening tests: passed');
+assert.equal(parseConfig('{ "statusChecks": "tools/status-checks.js" }', 'cfg').statusChecks, 'tools/status-checks.js');
+assert.throws(() => parseConfig('{ "statusChecks": "../x.js" }', 'cfg'), /statusChecks/);

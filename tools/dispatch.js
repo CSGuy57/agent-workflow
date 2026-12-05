@@ -58,7 +58,7 @@ const ROLES = {
     backup: { agent: 'claude', account: 'teachers', effort: { light: 'low', standard: 'medium' } } },
   ui: { what: 'page-only work: screens, styles, layout', agent: 'antigravity', effort: { light: 'low', standard: null },
     backup: { agent: 'antigravity', models: { light: 'claude-sonnet-5-5', standard: 'claude-sonnet-5-5' }, effort: { light: 'low', standard: 'medium' } } },
-  design: { what: 'a design pass, or a phase marked run interactively', interactive: true, agent: 'claude', account: 'personal', model: 'opus', effort: 'high' },
+  design: { what: 'a design pass, or a phase marked run interactively', interactive: true, agent: 'claude', account: 'personal', model: 'sonnet', effort: 'high' },
   'high-risk': { what: 'locking, ledger or money math, migrations, concurrency, auth', interactive: true, agent: 'claude', account: 'personal', model: 'opus', effort: 'high' }
 };
 // Each Claude account's settings folder (CLAUDE_CONFIG_DIR); null = the default ~/.claude, signed in to the personal

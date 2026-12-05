@@ -69,3 +69,24 @@ console.log('status tests: passed');
 const merges = parseMerges('2026-12-04\tMerge pull request #50 from MRT3216/claude/agent-usage-review\tAgent usage review\n2026-12-03\tMerge branch x\t');
 assert.deepEqual(merges, ['2026-12-04  #50  Agent usage review', '2026-12-03  Merge branch x']);
 assert.match(render(report, merges), /Last merges to main:\n {2}2026-12-04 {2}#50 {2}Agent usage review/);
+
+// Extra warnings from a project's own checks are listed after the tool's own.
+assert.match(render(report, merges, ['Student dashboard behind by 3 commits.']), /Check:\n(?:.*\n)*? {2}! Student dashboard behind by 3 commits\./);
+assert.doesNotMatch(render(report, merges, []), /dashboard/i);
+
+// projectChecks: the project's module gets { git, base, root }; a throwing module is a warning, not a crash.
+{
+  const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+  const { setConfig } = require('../tools/config');
+  const { projectChecks } = require('../tools/status');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aw-status-'));
+  fs.writeFileSync(path.join(dir, 'ok.js'), "module.exports = ({ git, base, root }) => [`seen ${base} ${git('x')} ${root === __dirname}`];");
+  fs.writeFileSync(path.join(dir, 'bad.js'), "module.exports = () => { throw new Error('boom'); };");
+  setConfig({ statusChecks: 'ok.js' });
+  assert.deepEqual(projectChecks(dir, (cwd, ...a) => `${a[0]}!`), [`seen ${require('../tools/status').BASE || 'origin/main'} x! true`].map(s => s), 'checks get git, base and root');
+  setConfig({ statusChecks: 'bad.js' });
+  assert.match(projectChecks(dir, () => '')[0], /status checks \(bad\.js\) failed: boom/);
+  setConfig({});
+  assert.deepEqual(projectChecks(dir, () => ''), [], 'no hook configured: nothing');
+  setConfig();
+}
