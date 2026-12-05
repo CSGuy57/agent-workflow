@@ -248,9 +248,9 @@ const DENIED_STOP = /^jetski: .*required the "([\w-]+)" permission/m;
 // Claude Code stopped by --max-budget-usd (its JSON result's subtype; seen 2026-12-04, exit 255).
 const BUDGET_STOP = /"subtype"\s*:\s*"error_max_budget_usd"/;
 
-// Work on the branch past origin/main: commits that change files (the empty Claim commit does not count), plus, for
+// Work on the branch past the base (origin/<baseBranch>): commits that change files (the empty Claim commit does not count), plus, for
 // an agent that does not commit (AGENT_COMMITS), uncommitted changes (.dispatch/ is excluded).
-function workDone(dir, agent, base = 'origin/main') {
+function workDone(dir, agent, base = `origin/${config().baseBranch}`) {
   const g = args => spawnSync('git', args, { cwd: dir, encoding: 'utf8', windowsHide: true });
   const r = g(['rev-list', '--count', `${base}..HEAD`, '--', '.']);
   const commits = r.status === 0 ? Number(r.stdout.trim()) || 0 : 0;
@@ -461,7 +461,7 @@ function main(argv) {
       if (c.status !== 0) throw new Error(`git commit: ${(c.stderr || c.stdout).trim()}`);
       console.log(`Committed ${s.agent}'s work for it (it cannot commit in its sandbox).`);
     }
-    console.log('Commits:\n' + (git(tree.path, 'log', '--oneline', 'origin/main..HEAD') || '  (none)'));
+    console.log('Commits:\n' + (git(tree.path, 'log', '--oneline', `origin/${config().baseBranch}..HEAD`) || '  (none)'));
     const dirty = git(tree.path, 'status', '--porcelain');
     if (dirty) console.log('Uncommitted:\n' + dirty);
     const test = pmTest(tree.path);
@@ -475,7 +475,7 @@ function main(argv) {
     git(tree.path, 'push', 'origin', `HEAD:refs/heads/${tree.branch}`);
     const pr = prFor(tree.branch);
     // The agent's own summary, then what the diff actually touches, so the two can be compared at review.
-    const stat = git(tree.path, 'diff', '--stat', 'origin/main...HEAD');
+    const stat = git(tree.path, 'diff', '--stat', `origin/${config().baseBranch}...HEAD`);
     if (pr && bodyFile) gh(['api', '-X', 'PATCH', `repos/${remote.owner}/${remote.repo}/pulls/${pr.number}`, '-F', 'body=@-'],
       fs.readFileSync(bodyFile, 'utf8').trimEnd() + `\n\n**Files changed** (from git, not the agent):\n\n\`\`\`\n${stat}\n\`\`\`\n`);
     fs.writeFileSync(path.join(tree.path, '.dispatch', 'published.txt'), new Date().toISOString());
@@ -490,7 +490,7 @@ function main(argv) {
 
   if (action !== 'start') throw new Error('Usage: agent-workflow dispatch plan|start|list|collect ... (see the top of the package\'s tools/dispatch.js).');
   let topic = o.topic || `phase${o.phase}`;
-  let phase = o.phase, base = 'origin/main', takeover = null, notes = null, first = null, chosen, readText = o.read, note = o.note;
+  let phase = o.phase, base = `origin/${config().baseBranch}`, takeover = null, notes = null, first = null, chosen, readText = o.read, note = o.note;
   if (o.backup) {
     // The backup for a first run that stopped (Phase 78, 4): its own branch from the first run's last commit, so it
     // never starts inside half-finished, uncommitted changes; the first run's result or log end as notes.
@@ -556,7 +556,7 @@ function main(argv) {
   const busyText = busy && `${busy.t.branch} is still running (started ${busy.s.started}): one dispatched run at a time.`;
   if (o['dry-run']) {
     console.log(`${busyText ? `Would refuse: ${busyText}\n` : ''}${acct.error ? `Would refuse: ${acct.error}\n` : ''}` +
-      `Would use ${dir} on ${branch}${existing ? ' (existing worktree)' : ` (installed with ${pm.install.join(' ')})`} from ${first ? `${first.branch}'s last commit (${base.slice(0, 7)})` : 'origin/main'}, ` +
+      `Would use ${dir} on ${branch}${existing ? ' (existing worktree)' : ` (installed with ${pm.install.join(' ')})`} from ${first ? `${first.branch}'s last commit (${base.slice(0, 7)})` : base}, ` +
       `claim it with a draft PR${first ? ` and close ${first.branch}'s PR #${first.run.pr}` : ''}, ` +
       `and run${account ? ` on the ${account} Claude account` : ''}${effort ? `, effort ${effort}` : ''}, stopped after ${minutes} minutes${agent === 'claude' ? ` or $${usd}` : ''}:\n  ${words.map(quote).join(' ')}\n`);
     return console.log(brief(null));
@@ -565,7 +565,7 @@ function main(argv) {
   if (acct.error) throw new Error(acct.error);
   if (existing) console.log(clearStaleLock(path.resolve(dir, git(dir, 'rev-parse', '--git-dir'))));
   if (!existing) {
-    git(top, 'fetch', '--quiet', 'origin', 'main');
+    git(top, 'fetch', '--quiet', 'origin', config().baseBranch);
     const hasBranch = run('git', ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], top).status === 0;
     if (hasBranch) git(top, 'worktree', 'add', dir, branch);
     else {
@@ -583,7 +583,7 @@ function main(argv) {
   if (!(fs.existsSync(exclude) ? fs.readFileSync(exclude, 'utf8') : '').split(/\r?\n/).includes('.dispatch/')) fs.appendFileSync(exclude, '\n.dispatch/\n');
 
   // Claim: the first commit is pushed and a draft PR opened before the agent starts (AGENTS.md, Claim work).
-  if (!git(dir, 'log', '--oneline', 'origin/main..HEAD')) git(dir, 'commit', '--allow-empty', '-q', '-m', `Claim Phase ${phase} (dispatched to ${agent})`);
+  if (!git(dir, 'log', '--oneline', `origin/${config().baseBranch}..HEAD`)) git(dir, 'commit', '--allow-empty', '-q', '-m', `Claim Phase ${phase} (dispatched to ${agent})`);
   git(dir, 'push', '--quiet', 'origin', `HEAD:refs/heads/${branch}`);
   let pr = prFor(branch);
   const who = `${agent}${account ? ` (${account} account)` : ''}`;
@@ -591,7 +591,7 @@ function main(argv) {
     const body = `**Goal:** Phase ${phase} (\`${config().planFile}\`), dispatched to ${who} headless, tier ${tier}` +
       `${first ? `, as the backup for ${first.branch} (${takeover.reason}; PR #${first.run.pr})` : ''}.\n\n**Status:** running. The dispatcher replaces this body with the agent's result.`;
     pr = JSON.parse(gh(['api', `repos/${remote.owner}/${remote.repo}/pulls`, '-f', `title=Phase ${phase} (${agent}${first ? ', backup' : ''})`,
-      '-f', `head=${branch}`, '-f', 'base=main', '-F', 'draft=true', '-F', 'body=@-'], body));
+      '-f', `head=${branch}`, '-f', `base=${config().baseBranch}`, '-F', 'draft=true', '-F', 'body=@-'], body));
   }
   const box = path.join(dir, '.dispatch');
   fs.rmSync(box, { recursive: true, force: true });

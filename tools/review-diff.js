@@ -434,7 +434,7 @@ function usageText() {
     'Options:',
     '  --with=gemini|claude|codex  Override the reviewer (Codex for claude/*, Claude on Sonnet for codex/* and',
     '                          antigravity/*); a spent or hung reviewer falls back by itself (Gemini Flash first)',
-    '  --base=<ref>            Base git ref (default: main, else origin/main)',
+    '  --base=<ref>            Base git ref (default: the baseBranch setting, main unless set; else origin/<it>)',
     '  --model=<name>          Pass an explicit model name to the reviewer',
     '  --high-risk             Codex on Astra at high effort, Claude with a $5 cap, Gemini on Pro (auth,',
     '                          locking, money, migrations, security)',
@@ -490,8 +490,9 @@ async function main(argv = process.argv.slice(2)) {
 
   let base = opts.base;
   if (!base) {
-    const hasMain = runGit(['rev-parse', '--verify', 'main'], repoRoot).status === 0;
-    base = hasMain ? 'main' : 'origin/main';
+    // The working copy's setting names the base; the review rules themselves still come from that base, below.
+    const name = config().baseBranch;
+    base = runGit(['rev-parse', '--verify', name], repoRoot).status === 0 ? name : `origin/${name}`;
   }
 
   // The review rules come from the base branch, not from the branch under review: a change cannot exclude itself.

@@ -104,3 +104,26 @@ assert.throws(() => parseConfig('{ "statusChecks": "../x.js" }', 'cfg'), /status
   assert.match(out3.stdout, /Included files \(2\): a\.js, agent-workflow\.json/, 'with no config on the base, defaults apply: ' + out3.stdout + out3.stderr);
 }
 console.log('config base-default tests: passed');
+
+// baseBranch: the branch PRs merge into, for repos still on master; a plain branch name only (it reaches git and gh).
+assert.equal(DEFAULTS.baseBranch, 'main');
+for (const b of ['master', 'release/2026', 'dev_1.x']) assert.equal(parseConfig(JSON.stringify({ baseBranch: b }), 'cfg').baseBranch, b, `accepts ${b}`);
+for (const b of ['', '-x', 'a..b', 'a b', '/x', 'x/', 'a//b', 'main;rm', 'origin/main~1']) assert.throws(parse(JSON.stringify({ baseBranch: b })), /"baseBranch" must be a plain branch name/, `rejects ${b}`);
+{
+  // The reviewer's default base is that branch: a repo on master needs no --base.
+  const repo4 = fs.mkdtempSync(path.join(os.tmpdir(), 'aw-review-master-'));
+  git(repo4, 'init', '-q', '-b', 'master'); git(repo4, 'config', 'user.email', 't@t'); git(repo4, 'config', 'user.name', 't');
+  fs.writeFileSync(path.join(repo4, 'agent-workflow.json'), '{ "baseBranch": "master" }');
+  fs.writeFileSync(path.join(repo4, 'a.js'), '1\n'); git(repo4, 'add', '-A'); git(repo4, 'commit', '-qm', 'base');
+  git(repo4, 'checkout', '-qb', 'claude/x');
+  fs.writeFileSync(path.join(repo4, 'a.js'), '2\n'); git(repo4, 'add', '-A'); git(repo4, 'commit', '-qm', 'change');
+  const out4 = spawnSync(process.execPath, [path.join(__dirname, '..', 'bin', 'agent-workflow.js'), 'review', '--with=codex', '--dry-run'], { cwd: repo4, encoding: 'utf8' });
+  assert.match(out4.stdout, /Base: master\b/, 'review defaults to the baseBranch setting: ' + out4.stdout + out4.stderr);
+  assert.match(out4.stdout, /Included files \(1\): a\.js/);
+}
+// No tool names main itself: every use goes through the setting.
+for (const f of fs.readdirSync(path.join(__dirname, '..', 'tools')).filter(f => f.endsWith('.js') && f !== 'config.js')) {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'tools', f), 'utf8');
+  assert.doesNotMatch(src, /origin\/main\b|'main'|base=main/, `${f} hard-codes main; use config().baseBranch`);
+}
+console.log('config baseBranch tests: passed');

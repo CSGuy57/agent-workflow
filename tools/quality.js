@@ -118,9 +118,9 @@ function main([action]) {
     return JSON.parse(r.stdout);
   };
   const repo = `repos/${remote.owner}/${remote.repo}`;
-  run('git', ['fetch', '--quiet', 'origin', 'main'], root);
+  run('git', ['fetch', '--quiet', 'origin', config().baseBranch], root);
   const since = new Date(Date.now() - LOOKBACK_DAYS * 86400000);
-  const mainLog = git(root, 'log', 'origin/main', `--since=${since.toISOString()}`, '--format=%H%x1f%cI%x1f%s%x1f%b%x1e')
+  const mainLog = git(root, 'log', `origin/${config().baseBranch}`, `--since=${since.toISOString()}`, '--format=%H%x1f%cI%x1f%s%x1f%b%x1e')
     .split('\x1e').map(s => s.trim()).filter(Boolean).map(s => { const [sha, date, subject, body] = s.split('\x1f'); return { sha, date, subject, body: body || '' }; });
   const plan = fs.readFileSync(path.join(root, config().planFile), 'utf8');
   const cacheFile = path.join(gitDir, CACHE);

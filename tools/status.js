@@ -17,7 +17,8 @@ const RECENT_MERGES = 10;
 // Only code-writing work counts toward MAX_IN_FLIGHT (Phase 78, 7): a PR whose title says "(docs only)" or starts with
 // "Plan:" cannot conflict with code, so it is listed but not counted.
 const docsOnly = title => /\(docs only\)|^Plan:/i.test(title || '');
-const BASE = 'origin/main';
+// The remote copy of the branch PRs merge into (`baseBranch` in agent-workflow.json).
+const base = () => `origin/${config().baseBranch}`;
 
 function parseWorktrees(porcelain) {
   const trees = [];
@@ -64,7 +65,7 @@ function buildReport(trees, prs, now = Date.now()) {
       last: t.last || ''
     });
     if (main) {
-      if (t.branch !== 'main') warnings.push(`Main checkout is on ${branch}, not main: it is for releases only.`);
+      if (t.branch !== config().baseBranch) warnings.push(`Main checkout is on ${branch}, not ${config().baseBranch}: it is for releases only.`);
       if (t.dirty) warnings.push(`Main checkout has ${t.dirty} changed files: it must stay clean.`);
       return;
     }
@@ -73,7 +74,7 @@ function buildReport(trees, prs, now = Date.now()) {
     }
     if (t.run && ['done', 'blocked', 'failed', 'quota'].includes(t.run.state)) warnings.push(`${branch}: dispatched run ${t.run.state}; collect it with agent-workflow dispatch collect --topic ${path.basename(t.path).replace(/^wt-/, '')}.`);
     if (pr && t.unpushed) warnings.push(`${branch} has ${t.unpushed} unpushed commit(s): PR #${pr.number} does not show them.`);
-    if (!pr && !t.ahead && !t.dirty) warnings.push(`${branch} (${row(rows).where}) has nothing beyond ${BASE}: merged or never started; remove it with git worktree remove.`);
+    if (!pr && !t.ahead && !t.dirty) warnings.push(`${branch} (${row(rows).where}) has nothing beyond ${base()}: merged or never started; remove it with git worktree remove.`);
   });
   const remoteOnly = (prs || []).filter(p => !local.has(p.branch));
   const inFlight = new Set([
@@ -111,7 +112,7 @@ function render(report, merges = [], extra = []) {
   }
   out.push('', `In flight: ${report.inFlight} of ${MAX_IN_FLIGHT}.` +
     (report.releases.length ? ` Release in progress: ${report.releases.map(p => `#${p.number} (${agentOf(p.branch) || p.branch})`).join(', ')}.` : ' No release in progress.'));
-  if (merges.length) out.push('', 'Last merges to main:', ...merges.map(m => '  ' + m));
+  if (merges.length) out.push('', `Last merges to ${config().baseBranch}:`, ...merges.map(m => '  ' + m));
   const warnings = [...report.warnings, ...extra];
   out.push(...(warnings.length ? ['', 'Check:', ...warnings.map(w => '  ! ' + w)] : ['', 'All rule checks pass.']));
   return out.join('\n');
@@ -124,7 +125,7 @@ function projectChecks(root, git) {
   if (!file) return [];
   try {
     const fn = require(path.join(root, file));
-    const out = (typeof fn === 'function' ? fn : fn.statusChecks)({ git: (...args) => git(root, ...args), base: BASE, root });
+    const out = (typeof fn === 'function' ? fn : fn.statusChecks)({ git: (...args) => git(root, ...args), base: base(), root });
     return Array.isArray(out) ? out.map(String) : [];
   } catch (e) { return [`The project's status checks (${file}) failed: ${e.message}`]; }
 }
@@ -148,11 +149,11 @@ function main(argv) {
     t.dirty = status === null ? 0 : status.split('\n').filter(Boolean).length;
     if (!t.branch) continue;
     const ref = `refs/heads/${t.branch}`;
-    t.ahead = Number(git(root, 'rev-list', '--count', `${BASE}..${ref}`)) || 0;
+    t.ahead = Number(git(root, 'rev-list', '--count', `${base()}..${ref}`)) || 0;
     t.pushed = git(root, 'rev-parse', '--verify', '--quiet', `refs/remotes/origin/${t.branch}`) !== null;
     t.unpushed = t.pushed ? Number(git(root, 'rev-list', '--count', `origin/${t.branch}..${ref}`)) || 0 : 0;
     t.last = (git(root, 'log', '-1', '--format=%cr: %s', ref) || '').slice(0, 60);
-    const first = (git(root, 'log', '--reverse', '--format=%ct', `${BASE}..${ref}`) || '').split('\n')[0];
+    const first = (git(root, 'log', '--reverse', '--format=%ct', `${base()}..${ref}`) || '').split('\n')[0];
     if (first) t.firstAt = Number(first) * 1000;
   }
 
@@ -168,7 +169,7 @@ function main(argv) {
   }
   if (prs === null) console.error('Could not read open PRs (is gh installed and signed in?). PR checks skipped.');
   // %b is the PR title for a GitHub merge commit; only its first line is kept (one merge per line of output).
-  const merges = (git(root, 'log', '--merges', '--first-parent', `-${RECENT_MERGES}`, '--format=%cs%x09%s%x09%b%x00', BASE) || '')
+  const merges = (git(root, 'log', '--merges', '--first-parent', `-${RECENT_MERGES}`, '--format=%cs%x09%s%x09%b%x00', base()) || '')
     .split('\0').map(m => m.trim().split('\n')[0]).filter(Boolean).join('\n');
   console.log(render(buildReport(trees, prs), parseMerges(merges), projectChecks(root, git)));
   try {
