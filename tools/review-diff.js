@@ -495,7 +495,8 @@ async function main(argv = process.argv.slice(2)) {
 
   // The review rules come from the base branch, not from the branch under review: a change cannot exclude itself.
   const baseConfig = runGit(['show', `${base}:agent-workflow.json`], repoRoot);
-  setConfig(baseConfig.status === 0 ? parseConfig(baseConfig.stdout, `${base}:agent-workflow.json`) : undefined);
+  // A base with no config means the defaults, never the branch's own file (that would let a branch write its own review rules).
+  setConfig(baseConfig.status === 0 ? parseConfig(baseConfig.stdout, `${base}:agent-workflow.json`) : {});
 
   const dirtyRes = runGit(['status', '--porcelain'], repoRoot);
   if (dirtyRes.status === 0 && dirtyRes.stdout.trim()) {
