@@ -50,8 +50,28 @@ assert.throws(parse('{ "sopDocs": ["../x.md"] }'), /relative path/);
 assert.deepEqual(parseConfig('{ "generatedPaths": ["./dist-assets\\\\bundle.js"] }', 'cfg').generatedPaths, ['dist-assets/bundle.js'], 'entries are normalised like changed paths');
 for (const t of ['Bash', 'Bash(*)', 'Bash(node:*)', 'Bash(npm run)', 'Bash(npm run x; rm -rf ~)', 'Bash(npm run `x`)', 'Bash(npm run $X)', 'Bash(npm run a,b)', 'Bash(npm run "x")', 'Bash(node a.js %PATH%)', 'Read'])
   assert.throws(parse(JSON.stringify({ claudeTools: [t] })), /claudeTools entry/, `rejects ${t}`);
-for (const t of ['Bash(npm run test:*)', 'Bash(npm run build-page)', 'Bash(node tools/build.js)'])
+// pnpm and yarn: their run form, or the shorthand for a script exactly; never one of their own commands.
+for (const t of ['Bash(pnpm exec)', 'Bash(pnpm dlx:*)', 'Bash(pnpm typecheck:*)', 'Bash(pnpm install)', 'Bash(yarn add)', 'Bash(pnpm publish)',
+  'Bash(bun typecheck)', 'Bash(pnpm x)', 'Bash(pnpm run)', 'Bash(pnpm)'])
+  assert.throws(parse(JSON.stringify({ claudeTools: [t] })), /claudeTools entry/, `rejects ${t}`);
+for (const t of ['Bash(npm run test:*)', 'Bash(npm run build-page)', 'Bash(node tools/build.js)', 'Bash(pnpm run lint)', 'Bash(pnpm run test:*)', 'Bash(pnpm typecheck)', 'Bash(yarn build)', 'Bash(bun run lint)'])
   assert.deepEqual(parseConfig(JSON.stringify({ claudeTools: [t] }), 'cfg').claudeTools, [t], `accepts ${t}`);
+
+// generatedPaths: a file, a folder (with or without its slash) or a glob; never one that skips everything.
+const { pathMatcher, matchesAny } = require('../tools/config');
+assert.ok(pathMatcher('convex/_generated/')('convex/_generated/api.d.ts'));
+assert.ok(pathMatcher('convex/_generated')('convex/_generated/nested/x.js'), 'a plain name is also its folder');
+assert.ok(!pathMatcher('convex/_generated')('convex/_generated_extra.ts'));
+assert.ok(!pathMatcher('convex/_generated/')('convex/schema.ts'));
+assert.ok(pathMatcher('src/*.gen.ts')('src/a.gen.ts'));
+assert.ok(!pathMatcher('src/*.gen.ts')('src/deep/a.gen.ts'), '* stays in one folder');
+assert.ok(pathMatcher('**/*.gen.ts')('a.gen.ts') && pathMatcher('**/*.gen.ts')('src/deep/a.gen.ts'), '**/ is any folders, or none');
+assert.ok(pathMatcher('gen/**')('gen/a/b.js'));
+assert.ok(!pathMatcher('a.b')('axb'), 'a dot is a dot');
+assert.ok(matchesAny(['x.js', 'convex/_generated/'], 'convex\\_generated\\server.js'), 'changed paths are normalised');
+for (const g of ['*', '**', '**/*', '**/', '../gen/', '/abs/'])
+  assert.throws(parse(JSON.stringify({ generatedPaths: [g] })), /generatedPaths entry/, `rejects ${g}`);
+assert.deepEqual(parseConfig('{ "generatedPaths": ["convex/_generated/", "**/*.gen.ts"] }', 'cfg').generatedPaths, ['convex/_generated/', '**/*.gen.ts']);
 
 // The reviewer takes its rules from the base branch: a branch cannot exclude its own files or its own config.
 const { spawnSync } = require('node:child_process');

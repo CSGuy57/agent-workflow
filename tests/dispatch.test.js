@@ -31,7 +31,33 @@ assert.deepEqual(phaseRole(PLAN, '74a'), { kind: 'ui', tier: 'standard' });
 assert.deepEqual(phaseRole(PLAN, '69'), { kind: 'design', tier: 'standard' });
 assert.deepEqual(phaseRole(PLAN, '78'), { kind: 'design', tier: 'standard' });
 assert.deepEqual(phaseRole(PLAN, '80'), { kind: 'mechanical', tier: 'light' });
-assert.match(phaseRole(PLAN, '7').error, /no entry with a Tier/, '7 is not 74a or 78');
+assert.match(phaseRole(PLAN, '7').error, /has no tier/, '7 is not 74a or 78');
+// Other plan formats (tools/plan.js): a run-order table naming the Claude model (the battery tracker's), and a heading
+// with a Tier line under it.
+const TABLE_PLAN = [
+  '| # | Step | Claude | Codex | Why that model |',
+  '|---|---|---|---|---|',
+  '| 1 | Phase 18: clear practice checkouts | Opus | GPT-6.2-Astra | Deletes production data |',
+  '| 2 | Phase 13: chargers as data | Sonnet | GPT-6.2-Sol | Routine |',
+  '| 4 | Phase 16: in-service date | Haiku | GPT-6-Luna | Small schema field |',
+  '| 6 | Draft the revised testing procedure | Sonnet | GPT-6.2-Sol | No phase |',
+  '| 7 | Phase 17: how-to guides | `standard` | x | Page only: content and two routes |',
+  '## Phase 13 — chargers as data, and the Dual Pro RS3',
+  'No tier here, so the table row decides.',
+  '## Phase 130 — not Phase 13'
+].join('\n');
+assert.deepEqual(phaseRole(TABLE_PLAN, '18'), { kind: 'high-risk', tier: 'high-risk' }, 'Opus is high-risk');
+assert.deepEqual(phaseRole(TABLE_PLAN, '13'), { kind: 'mechanical', tier: 'standard' }, 'Sonnet is standard');
+assert.deepEqual(phaseRole(TABLE_PLAN, '16'), { kind: 'mechanical', tier: 'light' }, 'Haiku is light');
+assert.deepEqual(phaseRole(TABLE_PLAN, '17'), { kind: 'ui', tier: 'standard' }, 'a tier cell wins; the row gives the kind');
+assert.match(phaseRole(TABLE_PLAN, '1').error, /has no tier/, 'Phase 1 is not Phase 13 or 16');
+assert.match(phaseRole(TABLE_PLAN, '130').error, /has no tier/, 'a heading without a Tier line is no entry');
+const HEADING_PLAN = ['## Phase 5 — fleet board', 'Intro.', '**Tier:** high-risk', '## Phase 6 — charging', 'Run interactively.',
+  '### Notes', 'Tier: light', '## Phase 7 — tests', '## Phase 8', 'Tier: standard'].join('\n');
+assert.deepEqual(phaseRole(HEADING_PLAN, '5'), { kind: 'high-risk', tier: 'high-risk' });
+assert.deepEqual(phaseRole(HEADING_PLAN, '6').tier, 'light', 'a sub-heading is still the phase\'s section');
+assert.match(phaseRole(HEADING_PLAN, '7').error, /has no tier/, 'the next phase\'s Tier line is not this one\'s');
+assert.deepEqual(phaseRole(PLAN + '\n| x | Phase 61: other | Opus |', '61').tier, 'standard', 'the phase list wins over a table');
 // The real plan parses: every phase in its list gets a kind.
 assert.match(describeRun('69', proposeRun('design', 'standard')), /Run interactively: claude on the personal account, sonnet, effort high; not dispatched/);
 const realPlan = fs.readFileSync(path.join(__dirname, 'fixtures', 'project', 'docs', 'PLAN.md'), 'utf8');
@@ -173,6 +199,17 @@ assert.doesNotMatch(tools, /git push|clasp|gh /, 'a headless Claude can neither 
 for (const t of tools.split(',').filter(t => /^Bash\((node|npm run)\b/.test(t))) {
   assert.match(t, /^Bash\((node tools\/[\w-]+\.js|npm run (test:\*|lint|typecheck|build:page|build:site|sync:shared))\)$/, t);
 }
+// The test command follows the project's package manager.
+assert.ok(tools.split(',').includes('Bash(npm test)'));
+const pnpmTools = agentCommand({ agent: 'claude', pm: 'pnpm' });
+assert.ok(pnpmTools[pnpmTools.indexOf('--allowedTools') + 1].split(',').includes('Bash(pnpm test)'));
+assert.ok(!pnpmTools[pnpmTools.indexOf('--allowedTools') + 1].split(',').includes('Bash(npm test)'));
+const pnpmBrief = buildBrief({ ...good, agent: 'claude', branch: 'claude/x', pr: 1, pm: 'pnpm' });
+assert.match(pnpmBrief, /`pnpm test` before each commit/);
+assert.match(pnpmBrief, /to make `pnpm test` pass/);
+assert.doesNotMatch(pnpmBrief, /(?<!p)npm test/);
+assert.match(buildBrief({ ...good, branch: 'b', pr: 1, pm: 'yarn' }), /`yarn test` after each task/);
+assert.match(brief, /`npm test` after each task/, 'npm stays the default');
 assert.ok(!claude.includes('--max-budget-usd'), 'no cap unless given');
 const capped = agentCommand({ agent: 'claude', usd: 8 });
 assert.equal(capped[capped.indexOf('--max-budget-usd') + 1], '8');

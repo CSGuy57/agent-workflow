@@ -11,6 +11,11 @@ assert.equal(tierOf('73', plan), 'high-risk');
 assert.equal(tierOf('67', plan), 'standard');
 assert.equal(tierOf('99', plan), 'unknown');
 assert.equal(tierOf(null, plan), 'unknown');
+// A run-order table naming the Claude model (tools/plan.js).
+const table = '| 1 | Phase 18: clear practice checkouts | Opus | GPT-6.2-Astra | x |\n| 4 | Phase 16: in-service date | Haiku | GPT-6-Luna | x |';
+assert.equal(tierOf('18', table), 'high-risk');
+assert.equal(tierOf('16', table), 'light');
+assert.equal(tierOf('1', table), 'unknown');
 
 const pr = { number: 40, title: 'Phase 73: split credit', head: { ref: 'codex/phase73' }, merged_at: '2026-12-01T00:00:00Z', merge_commit_sha: 'm40' };
 const commits = [{ sha: 'a' }, { sha: 'b' }, { sha: 'c' }];

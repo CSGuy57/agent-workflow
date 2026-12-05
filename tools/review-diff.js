@@ -18,7 +18,7 @@ const CLAUDE_REVIEW_MODEL = 'sonnet';
 const CLAUDE_REVIEW_USD = { routine: 3, 'high-risk': 5 };   // Dan, 2026-12-05: $1 ran out on a 79 KB diff; tune from the ledger
 const REVIEW_TIMEOUT_MS = 10 * 60 * 1000;
 
-const { config, setConfig, parseConfig } = require('./config');
+const { config, setConfig, parseConfig, matchesAny } = require('./config');
 const MAX_DIFF_BYTES = 180000;
 const DEFAULT_MONTHLY_CREDITS = 1500;
 const EFFORT_CREDIT_BUFFER = { lite: 35, balanced: 180 };
@@ -29,8 +29,9 @@ function isGeneratedPath(filePath) {
   const p = normalizePath(filePath);
   if (!p) return false;
   if (p === 'agent-workflow.json') return false;   // the review rules are always reviewed
-  if (config().generatedPaths.includes(p)) return true;
+  if (matchesAny(config().generatedPaths, p)) return true;
   if (/(?:^|\/)(?:dist|build)\//.test(p)) return true;
+  if (/(?:^|\/)(?:pnpm-lock\.yaml|bun\.lockb?|npm-shrinkwrap\.json)$/.test(p)) return true;   // lockfiles of every package manager
   return /\.(?:lock|min\.js|min\.css|map|svg)$/i.test(p);
 }
 

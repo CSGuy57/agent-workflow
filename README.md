@@ -7,6 +7,9 @@ Shared multi-agent workflow (dispatch, cross-vendor review, status, usage, quali
 - `agent-workflow.json` at a project root configures the tools (`tools/config.js` lists every key; an unknown key is an error).
 - `bin/agent-workflow.js` runs a tool: `npx --no-install agent-workflow <dispatch|review|status|usage|quality|rules>`.
 - `.claude-plugin/` + `commands/` + `skills/` are the Claude Code plugin (`/dispatch`, `/tune`, agent-ops).
+- Package managers: npm, pnpm, yarn and bun projects all work. `dispatch` installs a new worktree and runs the tests with the project's own manager (package.json's `packageManager` field, else its lockfile), and headless Claude may run `Bash(pnpm <script>)` entries in `claudeTools`.
+- Plan formats: a phase's tier is read from a phase-list line (`**Phase 68.** … **Tier:** standard`), a `**Tier:**` line under its `## Phase 68` heading, or a run-order table row naming it with a tier or the Claude model it runs on (Haiku light, Sonnet standard, Opus high-risk).
+- `generatedPaths` entries may be files, folders (`convex/_generated/`) or globs (`**/*.gen.ts`); every package manager's lockfile is always skipped.
 - `rules/shared-rules.md` is the shared rules text; `npx --no-install agent-workflow rules sync` writes it between markers in a project's rules file and `rules check` (put it in the project's tests) fails on drift.
 
 Nothing depends on this repo yet; adopting it in the sponsors repo is Phase D and needs the owner's yes. Run the tests: `npm test`.
