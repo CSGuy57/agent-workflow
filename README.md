@@ -13,9 +13,9 @@ Nothing depends on this repo yet; adopting it in the sponsors repo is Phase D an
 
 ## Adding a project
 
-From the project's root (no install needed first), pinned to a commit of this repo:
+From the project's root, pinned to a full commit SHA of this repo (use the same SHA twice):
 
-    npx github:CSGuy57/agent-workflow#COMMIT init --owner "Name" --ref COMMIT
+    npx github:CSGuy57/agent-workflow#SHA init --owner "Name" --ref SHA
     npm install && npm test
 
-`init` creates `agent-workflow.json`, adds the shared rules block to `AGENTS.md`, adds the dependency and the `npm run` names to `package.json`, and a drift test when the project has a `tests/` folder. It never overwrites what exists and is safe to run again; `--dry-run` shows what it would do. Then edit `agent-workflow.json` for the project (`tools/config.js` lists every key).
+`init` creates `agent-workflow.json`, adds the shared rules block to the project's rules file (`AGENTS.md`, or the `agentsFile` an existing config names), and adds the dependency and the `npm run` names to `package.json`. A project with no `test` script gets one that runs `agent-workflow rules check`; a project with its own test command is told to append `&& npm run rules -- check`, since init never replaces a test command. It writes only plain files inside the project (a symlink or junction anywhere on the way stops it before anything is written), never overwrites what exists, and is safe to run again; `--dry-run` shows what it would do. Then edit `agent-workflow.json` for the project (`tools/config.js` lists every key).

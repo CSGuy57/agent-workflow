@@ -76,4 +76,4 @@ function main(argv) {
 }
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
-module.exports = { BEGIN, END, withBlock, blockState, block, main };
+module.exports = { BEGIN, END, withBlock, blockState, block, main, sharedText };

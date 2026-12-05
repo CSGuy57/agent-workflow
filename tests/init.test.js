@@ -6,6 +6,7 @@ const { spawnSync } = require('node:child_process');
 const { plan } = require('../tools/init');
 
 const cli = path.join(__dirname, '..', 'bin', 'agent-workflow.js');
+const SHA = 'a'.repeat(40);
 const project = files => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aw-init-'));
   spawnSync('git', ['init', '-q'], { cwd: dir });
@@ -14,31 +15,70 @@ const project = files => {
 };
 const init = (dir, ...args) => spawnSync(process.execPath, [cli, 'init', ...args], { cwd: dir, encoding: 'utf8' });
 const read = (dir, f) => fs.readFileSync(path.join(dir, f), 'utf8');
+const link = (target, at, type) => { try { fs.symlinkSync(target, at, type); return true; } catch { return false; } };
 
-// An empty project gets the settings file and a rules file with the shared block.
+// An empty project gets the settings file and a rules file with the shared block; no test file is invented.
 const bare = project({});
 assert.equal(init(bare, '--owner', 'Sam').status, 0);
 assert.deepEqual(JSON.parse(read(bare, 'agent-workflow.json')), { owner: 'Sam' });
 assert.match(read(bare, 'AGENTS.md'), /agent-workflow:begin/);
-assert.equal(fs.existsSync(path.join(bare, 'tests')), false, 'no tests folder invented');
-assert.match(init(bare).stdout, /nothing to change/, 'a second run changes nothing');
+assert.equal(fs.existsSync(path.join(bare, 'tests')), false);
+const again = init(bare);
+assert.match(again.stdout, /nothing to change/, 'a second run changes nothing');
+assert.match(again.stdout, /No package\.json/, 'a project without package.json is told how the check runs');
 
-// A Node project: dependency pinned to --ref, missing scripts added, existing ones kept, test file added.
-const node = project({ 'package.json': JSON.stringify({ name: 'x', scripts: { status: 'my status', test: 'node t.js' } }), 'tests/a.test.js': '', 'AGENTS.md': '# Mine\n\nKeep this.  \n' });
+// A Node project: dependency pinned to a full SHA, missing scripts added, existing ones kept.
+const node = project({ 'package.json': JSON.stringify({ name: 'x', scripts: { status: 'my status', test: 'node tests/smoke.js' } }), 'tests/smoke.js': '', 'AGENTS.md': '# Mine\n\nKeep this.  \n' });
 const refused = init(node);
 assert.equal(refused.status, 1); assert.match(refused.stderr, /pass --ref/, 'no dependency without a pinned commit');
 assert.equal(read(node, 'AGENTS.md').includes('agent-workflow:begin'), false, 'a refused run writes nothing');
-assert.equal(init(node, '--ref', 'abc123', '--dry-run').status, 0);
+for (const bad of ['main', 'abc123', 'v1.0']) assert.match(init(node, '--ref', bad).stderr, /full 40-character commit SHA/, `rejects --ref ${bad}`);
+assert.equal(init(node, '--ref', SHA, '--dry-run').status, 0);
 assert.equal(fs.existsSync(path.join(node, 'agent-workflow.json')), false, '--dry-run writes nothing');
-assert.equal(init(node, '--ref', 'abc123').status, 0);
+const done = init(node, '--ref', SHA);
+assert.equal(done.status, 0);
 const pkg = JSON.parse(read(node, 'package.json'));
-assert.equal(pkg.dependencies['agent-workflow'], 'github:CSGuy57/agent-workflow#abc123');
+assert.equal(pkg.dependencies['agent-workflow'], `github:CSGuy57/agent-workflow#${SHA}`);
 assert.equal(pkg.scripts.status, 'my status', 'an existing script is never overwritten');
 assert.equal(pkg.scripts.review, 'agent-workflow review');
-assert.equal(pkg.scripts.test, 'node t.js');
+assert.equal(pkg.scripts.test, 'node tests/smoke.js', 'the project\'s own test command is never replaced');
+assert.match(done.stdout, /NOTE: Add the drift check to this project's test command/, 'and the missing registration is reported');
 assert.ok(read(node, 'AGENTS.md').startsWith('# Mine\n\nKeep this.  \n'), 'project text kept verbatim');
-assert.ok(fs.existsSync(path.join(node, 'tests', 'workflow.test.js')));
-assert.match(init(node, '--ref', 'abc123').stdout, /nothing to change/);
+assert.equal(fs.existsSync(path.join(node, 'tests', 'workflow.test.js')), false, 'no generated JS test (ESM, workspaces, non-Node projects)');
+
+// A project with no test script gets one that runs the check; a BOM-prefixed package.json is read.
+const bom = project({ 'package.json': '﻿' + JSON.stringify({ name: 'y' }) });
+assert.equal(init(bom, '--ref', SHA).status, 0);
+assert.equal(JSON.parse(read(bom, 'package.json')).scripts.test, 'agent-workflow rules check');
+
+// An existing config decides where the rules live.
+const custom = project({ 'agent-workflow.json': '{ "agentsFile": "docs/agent-rules.md" }' });
+assert.equal(init(custom).status, 0);
+assert.ok(fs.existsSync(path.join(custom, 'docs', 'agent-rules.md')) && !fs.existsSync(path.join(custom, 'AGENTS.md')), 'block goes to the configured file');
+assert.equal(spawnSync(process.execPath, [cli, 'rules', 'check'], { cwd: custom }).status, 0, 'and rules check agrees');
+assert.equal(init(project({ 'agent-workflow.json': '{ "agentsFile": "../x.md" }' })).status, 1, 'an unsafe configured path is refused');
+
+// Links: nothing is written through a symlink, a dangling symlink or a linked folder.
+const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'aw-outside-'));
+fs.writeFileSync(path.join(outside, 'shared.md'), '# shared\n');
+const linked = project({});
+if (link(path.join(outside, 'shared.md'), path.join(linked, 'AGENTS.md'))) {
+  const r = init(linked);
+  assert.equal(r.status, 1); assert.match(r.stderr, /is a link/);
+  assert.equal(read(outside, 'shared.md') === undefined, false);
+  assert.equal(fs.readFileSync(path.join(outside, 'shared.md'), 'utf8'), '# shared\n', 'the file behind the link is untouched');
+  assert.equal(fs.existsSync(path.join(linked, 'agent-workflow.json')), false, 'nothing else was written either');
+}
+const dangling = project({});
+if (link(path.join(outside, 'nope.md'), path.join(dangling, 'AGENTS.md'))) {
+  assert.equal(init(dangling).status, 1, 'a dangling link counts as present');
+  assert.equal(fs.existsSync(path.join(outside, 'nope.md')), false, 'nothing created through it');
+}
+const dirLink = project({ 'package.json': JSON.stringify({ name: 'z' }), 'agent-workflow.json': '{ "agentsFile": "docs/rules.md" }' });
+if (link(outside, path.join(dirLink, 'docs'), 'junction')) {
+  assert.equal(init(dirLink, '--ref', SHA).status, 1, 'a linked folder on the way is refused');
+  assert.equal(fs.existsSync(path.join(outside, 'rules.md')), false);
+}
 
 // Broken markers stop init without touching the file.
 const broken = project({ 'AGENTS.md': '<!-- agent-workflow:begin -->\nhalf\n' });
@@ -46,9 +86,16 @@ const r = init(broken);
 assert.equal(r.status, 1); assert.match(r.stderr, /duplicated, nested or unpaired/);
 assert.equal(read(broken, 'AGENTS.md'), '<!-- agent-workflow:begin -->\nhalf\n');
 
+// An installed copy with different shared rules stops init (a fresh setup would fail its first drift check).
+const stale = project({});
+fs.mkdirSync(path.join(stale, 'node_modules', 'agent-workflow', 'rules'), { recursive: true });
+fs.writeFileSync(path.join(stale, 'node_modules', 'agent-workflow', 'rules', 'shared-rules.md'), 'older rules\n');
+assert.match(init(stale).stderr, /different shared rules/);
+assert.equal(fs.existsSync(path.join(stale, 'AGENTS.md')), false);
+
 // A dependency already present (devDependencies too) is left alone, and no --ref is needed.
-const dev = project({ 'package.json': JSON.stringify({ devDependencies: { 'agent-workflow': 'github:CSGuy57/agent-workflow#old' } }) });
+const dev = project({ 'package.json': JSON.stringify({ devDependencies: { 'agent-workflow': 'github:CSGuy57/agent-workflow#' + SHA } }) });
 assert.equal(init(dev).status, 0);
-assert.equal(JSON.parse(read(dev, 'package.json')).devDependencies['agent-workflow'], 'github:CSGuy57/agent-workflow#old');
-assert.deepEqual(plan(dev), [], 'after init, plan finds nothing to do');
+assert.equal(JSON.parse(read(dev, 'package.json')).devDependencies['agent-workflow'], 'github:CSGuy57/agent-workflow#' + SHA);
+assert.deepEqual(plan(dev).steps, [], 'after init, plan finds nothing to do');
 console.log('init tests: passed');
