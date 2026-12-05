@@ -98,4 +98,24 @@ const dev = project({ 'package.json': JSON.stringify({ devDependencies: { 'agent
 assert.equal(init(dev).status, 0);
 assert.equal(JSON.parse(read(dev, 'package.json')).devDependencies['agent-workflow'], 'github:CSGuy57/agent-workflow#' + SHA);
 assert.deepEqual(plan(dev).steps, [], 'after init, plan finds nothing to do');
+// The commands init names follow the project's package manager; npm's are unchanged.
+assert.match(done.stdout, /append `&& npm run rules -- check`/);
+assert.match(done.stdout, /Next: npm install, then npm test\. .*`npm run rules -- sync`/);
+const withTest = JSON.stringify({ name: 'p', scripts: { test: 'vitest run' } });
+for (const [files, pm, check] of [
+  [{ 'pnpm-lock.yaml': '' }, 'pnpm', 'pnpm run rules check'],
+  [{ 'yarn.lock': '' }, 'yarn', 'yarn run rules check'],
+  [{ 'bun.lock': '' }, 'bun', 'bun run rules check'],
+]) {
+  const dir = project({ 'package.json': withTest, ...files });
+  const out = init(dir, '--ref', SHA);
+  assert.equal(out.status, 0);
+  assert.match(out.stdout, new RegExp(`append \`&& ${check}\``), `${pm}: no npm-only \`--\` in the drift check it suggests`);
+  assert.match(out.stdout, new RegExp(`Next: ${pm} install, then ${pm} test\\. .*\`${check.replace('check', 'sync')}\``));
+  assert.doesNotMatch(out.stdout, /\bnpm\b/, `${pm}: init never names npm`);
+}
+assert.equal(plan(project({ 'package.json': '{ "packageManager": "pnpm@10.4.1" }' }), { ref: SHA }).pm, 'pnpm', 'the packageManager field decides');
+// A test command that already runs the check, in any manager's spelling, is not reported again.
+for (const test of ['vitest run && npm run rules -- check', 'vitest run && pnpm run rules check', 'agent-workflow rules check'])
+  assert.equal(plan(project({ 'package.json': JSON.stringify({ scripts: { test }, devDependencies: { 'agent-workflow': 'x' } }) })).notes.length, 0, test);
 console.log('init tests: passed');

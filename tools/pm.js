@@ -24,10 +24,16 @@ function packageManager(dir) {
   return { name, install, test: [name, 'test'] };
 }
 
+// The words that run a package.json script with arguments. npm alone needs `--` before them; pnpm, yarn and bun pass
+// what follows the script name through, and pnpm 7+ and bun would hand a `--` on to the script as an argument.
+function runScript(name, script, args = []) {
+  return [name, 'run', script, ...(args.length && name === 'npm' ? ['--'] : []), ...args];
+}
+
 // spawnSync arguments for words such as ['pnpm', 'install']: on Windows these tools are .cmd shims, which only
 // cmd.exe runs.
 function command(words, windows = process.platform === 'win32') {
   return windows ? ['cmd.exe', ['/d', '/c', words.join(' ')]] : [words[0], words.slice(1)];
 }
 
-module.exports = { packageManager, command, NAMES, LOCKFILES };
+module.exports = { packageManager, runScript, command, NAMES, LOCKFILES };
