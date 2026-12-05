@@ -1,0 +1,6 @@
+{
+  "name": "agent-workflow",
+  "version": "0.3.0",
+  "description": "Multi-agent workflow commands: /dispatch, /tune, /handoff, /pickup and the agent-ops skill (installed from a marketplace they are /agent-workflow:<name>). Needs the agent-workflow package in the project.",
+  "author": { "name": "CSGuy57" }
+}
