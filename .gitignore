@@ -1,0 +1,7 @@
+node_modules/
+.clasprc.json
+_site/
+smoke-screenshots/
+.env
+/CLAUDE.local.md
+.scratch/
