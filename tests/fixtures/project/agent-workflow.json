@@ -1,7 +1,32 @@
 {
   "owner": "Dan",
-  "referenceDocs": ["docs/ARCHITECTURE.md", "docs/DECISIONS.md"],
-  "sopDocs": ["docs/WEBAPP_SOP.md"],
-  "generatedPaths": ["sponsor-workbook/webapp.html", "sponsor-workbook/shared_generated.gs", "student-portal/Shared.gs", "package-lock.json"],
-  "forbiddenActions": ["run `clasp`", "touch a live workbook"]
+  "referenceDocs": [
+    "docs/ARCHITECTURE.md",
+    "docs/DECISIONS.md"
+  ],
+  "sopDocs": [
+    "docs/WEBAPP_SOP.md"
+  ],
+  "generatedPaths": [
+    "sponsor-workbook/webapp.html",
+    "sponsor-workbook/shared_generated.gs",
+    "student-portal/Shared.gs",
+    "package-lock.json"
+  ],
+  "forbiddenActions": [
+    "run `clasp`",
+    "touch a live workbook"
+  ],
+  "claudeTools": [
+    "Bash(npm run test:*)",
+    "Bash(npm run lint)",
+    "Bash(npm run typecheck)",
+    "Bash(npm run build:page)",
+    "Bash(npm run build:site)",
+    "Bash(npm run sync:shared)",
+    "Bash(node tools/sync-shared.js)",
+    "Bash(node tools/build-page.js)",
+    "Bash(node tools/build-site.js)",
+    "Bash(node tools/portal-shared.js)"
+  ]
 }

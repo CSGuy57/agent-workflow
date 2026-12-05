@@ -1,0 +1,7 @@
+{
+  "name": "agent-workflow",
+  "owner": { "name": "CSGuy57" },
+  "plugins": [
+    { "name": "agent-workflow", "source": "./", "description": "Dispatch, review, tune and agent-ops for multi-agent projects" }
+  ]
+}

@@ -79,10 +79,10 @@ const GIT_QUIET = "'gc.auto'='0' 'maintenance.auto'='false'";
 // the user can (Phase 78 Part A, 1, 2026-12-04). node and npm run only named scripts (Phase 78, 3): a bare node or
 // npm run let it run any script, `npm run clasp` included. (A script it edits itself still runs: that is what tests
 // and review are for.)
-const CLAUDE_TOOLS = ['Edit(./**)', 'Write(./**)', 'Read', 'Glob', 'Grep', 'Bash(npm test)', 'Bash(npm run test:*)', 'Bash(npm run lint)',
-  'Bash(npm run typecheck)', 'Bash(npm run build:page)', 'Bash(npm run build:site)', 'Bash(npm run sync:shared)',
-  'Bash(node tools/sync-shared.js)', 'Bash(node tools/build-page.js)', 'Bash(node tools/build-site.js)', 'Bash(node tools/portal-shared.js)',
-  'Bash(git status:*)', 'Bash(git diff:*)', 'Bash(git log:*)', 'Bash(git add:*)', 'Bash(git commit:*)'];
+const CLAUDE_TOOLS = ['Edit(./**)', 'Write(./**)', 'Read', 'Glob', 'Grep', 'Bash(npm test)', 'Bash(git status:*)', 'Bash(git diff:*)',
+  'Bash(git log:*)', 'Bash(git add:*)', 'Bash(git commit:*)'];
+// The project adds its own named scripts in agent-workflow.json (`claudeTools`), never a bare `node` or `npm run`.
+const claudeTools = () => [...CLAUDE_TOOLS, ...config().claudeTools];
 
 
 function checkInputs({ agent, phase, topic, tier }) {
@@ -218,7 +218,7 @@ function agentCommand({ agent, model, usd, effort }) {
   if (agent === 'claude') {
     // --output-format json: one result object with token usage and cost (read by tools/usage.js).
     // --max-budget-usd: the run's spend cap (LIMITS). The account is the watchdog's CLAUDE_CONFIG_DIR (run.json).
-    return ['claude', '-p', '--permission-mode', 'acceptEdits', '--allowedTools', CLAUDE_TOOLS.join(','), '--output-format', 'json',
+    return ['claude', '-p', '--permission-mode', 'acceptEdits', '--allowedTools', claudeTools().join(','), '--output-format', 'json',
       ...(usd ? ['--max-budget-usd', String(usd)] : []), ...(model ? [MODEL_FLAG.claude, model] : []), ...eff, PROMPT];
   }
   // Antigravity CLI: permissions from .dispatch/agy-settings.json (AGY_SETTINGS), one JSON result with usage.
@@ -621,5 +621,5 @@ if (require.main === module) {
   catch (error) { console.error(error.message); process.exitCode = 1; }
 }
 
-module.exports = { AGY_SETTINGS, ROLES, ACCOUNTS, EFFORT_ARGS, phaseRole, proposeRun, describeRun, takeoverNotes, checkAccount, runEnv, usageRecord, AGENTS, PROMPT, CLAUDE_TOOLS, MODELS, MODEL_FLAG, LIMITS, GIT_QUIET, AGENT_COMMITS, pickModel, checkInputs, buildBrief,
+module.exports = { AGY_SETTINGS, ROLES, ACCOUNTS, EFFORT_ARGS, phaseRole, proposeRun, describeRun, takeoverNotes, checkAccount, runEnv, usageRecord, AGENTS, PROMPT, CLAUDE_TOOLS, claudeTools, MODELS, MODEL_FLAG, LIMITS, GIT_QUIET, AGENT_COMMITS, pickModel, checkInputs, buildBrief,
   workMessage, agentCommand, launcherScript, runState, clearStaleLock, startWatch, quote };
