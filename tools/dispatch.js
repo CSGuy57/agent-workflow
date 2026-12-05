@@ -21,6 +21,8 @@ const { parseArgs } = require('node:util');
 const { parseWorktrees, parseRemote } = require('./status');
 const usage = require('./usage');
 const { config } = require('./config');
+const { packageManager, command } = require('./pm');
+const { phaseEntry } = require('./plan');
 
 const AGENTS = ['codex', 'antigravity', 'claude'];
 const TIERS = ['light', 'standard', 'high-risk'];
@@ -79,10 +81,11 @@ const GIT_QUIET = "'gc.auto'='0' 'maintenance.auto'='false'";
 // the user can (Phase 78 Part A, 1, 2026-12-04). node and npm run only named scripts (Phase 78, 3): a bare node or
 // npm run let it run any script, `npm run clasp` included. (A script it edits itself still runs: that is what tests
 // and review are for.)
+// Its test command is the project's package manager's (pm: npm, pnpm, yarn or bun).
 const CLAUDE_TOOLS = ['Edit(./**)', 'Write(./**)', 'Read', 'Glob', 'Grep', 'Bash(npm test)', 'Bash(git status:*)', 'Bash(git diff:*)',
   'Bash(git log:*)', 'Bash(git add:*)', 'Bash(git commit:*)'];
 // The project adds its own named scripts in agent-workflow.json (`claudeTools`), never a bare `node` or `npm run`.
-const claudeTools = () => [...CLAUDE_TOOLS, ...config().claudeTools];
+const claudeTools = (pm = 'npm') => [...CLAUDE_TOOLS.map(t => t === 'Bash(npm test)' ? `Bash(${pm} test)` : t), ...config().claudeTools];
 
 
 function checkInputs({ agent, phase, topic, tier }) {
@@ -102,13 +105,13 @@ function pickModel(agent, tier, override) {
   return model ? { model } : { error: `No ${agent} model for tier ${tier} yet: fill MODELS in the agent-workflow package's tools/dispatch.js or pass --model.` };
 }
 
-// A phase's tier and kind of work, from its entry in docs/PLAN.md's phase list ("**Phase 68.** … **Tier:** standard").
-// high-risk tier → high-risk; "needs a design pass" or "run interactively" → design; "page only" → ui; else mechanical.
+// A phase's tier and kind of work, from its entry in the plan (tools/plan.js: a phase-list line with **Tier:**, a
+// heading with a Tier line, or a run-order table row). high-risk tier → high-risk; "needs a design pass" or "run
+// interactively" → design; "page only" → ui; else mechanical.
 function phaseRole(planText, phase) {
-  const esc = String(phase).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const line = String(planText).split(/\r?\n/).find(l => new RegExp(`\\*\\*Phase ${esc}\\.\\*\\*`).test(l) && /\*\*Tier:\*\*/.test(l));
-  if (!line) return { error: `Phase ${phase} has no entry with a Tier in ${config().planFile}'s phase list: pass --agent and --tier.` };
-  const tier = (line.match(/\*\*Tier:\*\*\s*(light|standard|high-risk)/i) || [, 'standard'])[1].toLowerCase();
+  const entry = phaseEntry(planText, phase);
+  if (!entry) return { error: `Phase ${phase} has no tier in ${config().planFile} (a phase-list line with **Tier:**, a Tier line under its heading, or a table row with a tier or Claude model): pass --agent and --tier.` };
+  const { tier, text: line } = entry;
   const kind = tier === 'high-risk' ? 'high-risk'
     : /needs a design pass|run interactively/i.test(line) ? 'design'
       : /\bpage only\b/i.test(line) ? 'ui' : 'mechanical';
@@ -183,7 +186,8 @@ function takeoverNotes(s, read) {
 
 // takeover: { agent, reason } when this run is the backup for a first run that stopped; its notes are in
 // .dispatch/notes.md.
-function buildBrief({ agent, phase, tier, branch, pr, note, minutes, read, takeover }) {
+// pm: the project's package manager, whose `<pm> test` the agent runs.
+function buildBrief({ agent, phase, tier, branch, pr, note, minutes, read, takeover, pm = 'npm' }) {
   const files = (read || []).map(f => `\`${f}\``).join(', ');
   const commits = AGENT_COMMITS[agent];
   const cfg = config();
@@ -200,15 +204,15 @@ ${agent === 'antigravity' ? `
 Your commands run in a sandbox (PowerShell): no network, no writes outside this worktree, and git does not work there at all (not even \`git status\`). **A tool call that needs a permission ends the whole run at once:** never write outside the worktree, never ask to run a command outside the sandbox, and never use web, browser or MCP tools. **Change files only with your file edit tools, never with a shell command or script:** PowerShell rewrites these UTF-8 files in the wrong encoding.
 ` : ''}
 1. Read \`${cfg.agentsFile}\` (unless your tool loads it already), and in \`${cfg.planFile}\` only the **Phase ${phase}** section (search for its heading). ${files ? `The work is in ${files}: read those, and other files only where a step or one of those files sends you. Do not search the whole repository.` : 'Read only the files its steps name.'}${refDocs ? ' ' :''}${refDocs ? `Open ${refDocs} only at the sections the phase names.` : ''}
-2. Do the phase's steps in order, ${commits ? 'one task per commit, `npm test` before each commit' : '`npm test` after each task. **Do not commit or run any git command that writes** (add, commit, stash): your sandbox cannot write git\'s files, and the dispatcher commits your work after the run'}. When the phase is done, tick it in the phase list and add its **Done** line in \`${cfg.planFile}\`${sopText}. Never edit \`${cfg.agentsFile}\`: a shared rule the work changes goes under **Open questions** in \`RESULT.md\` as one line for ${cfg.owner}.${note ? `\n   Note from the dispatcher: ${note}` : ''}
-3. Never ${never}. The dispatcher pushes your ${commits ? 'commits' : 'work'}. Never delete, skip or weaken an existing test to make \`npm test\` pass: a test that seems wrong is a reason to stop (step 4).
+2. Do the phase's steps in order, ${commits ? `one task per commit, \`${pm} test\` before each commit` : `\`${pm} test\` after each task. **Do not commit or run any git command that writes** (add, commit, stash): your sandbox cannot write git\'s files, and the dispatcher commits your work after the run`}. When the phase is done, tick it in the phase list and add its **Done** line in \`${cfg.planFile}\`${sopText}. Never edit \`${cfg.agentsFile}\`: a shared rule the work changes goes under **Open questions** in \`RESULT.md\` as one line for ${cfg.owner}.${note ? `\n   Note from the dispatcher: ${note}` : ''}
+3. Never ${never}. The dispatcher pushes your ${commits ? 'commits' : 'work'}. Never delete, skip or weaken an existing test to make \`${pm} test\` pass: a test that seems wrong is a reason to stop (step 4).
 4. Stop, and write \`.dispatch/BLOCKED.md\` (what you did, the exact question or human step, the files involved), when the phase needs a design pass or an answer from ${cfg.owner}, a step needs a live system, a deploy or an account action, the same test fails twice, or the work would go beyond the files the phase names.
 5. Finish (done or blocked) by writing \`.dispatch/RESULT.md\` in the PR-body format: **Goal**, **Done** (${commits ? 'commit SHAs' : 'each finished task and its files'}), **User-facing change** (one plain sentence, or "none"), **Verification** (test results; evidence: unit tests / local preview), **Next step** (exact task and files), **Open questions**. ${commits ? 'Never commit anything under `.dispatch/`.' : 'Its first line is a one-line summary of the work: the dispatcher uses it as the commit message.'}
 `;
 }
 
 // The agent's command line, as the words of a launcher script line.
-function agentCommand({ agent, model, usd, effort }) {
+function agentCommand({ agent, model, usd, effort, pm = 'npm' }) {
   const eff = effort && EFFORT_ARGS[agent] ? EFFORT_ARGS[agent](effort) : [];
   if (agent === 'codex') {
     // workspace-write: edits and commands inside the worktree only, network off; no git writes (AGENT_COMMITS).
@@ -218,7 +222,7 @@ function agentCommand({ agent, model, usd, effort }) {
   if (agent === 'claude') {
     // --output-format json: one result object with token usage and cost (read by tools/usage.js).
     // --max-budget-usd: the run's spend cap (LIMITS). The account is the watchdog's CLAUDE_CONFIG_DIR (run.json).
-    return ['claude', '-p', '--permission-mode', 'acceptEdits', '--allowedTools', claudeTools().join(','), '--output-format', 'json',
+    return ['claude', '-p', '--permission-mode', 'acceptEdits', '--allowedTools', claudeTools(pm).join(','), '--output-format', 'json',
       ...(usd ? ['--max-budget-usd', String(usd)] : []), ...(model ? [MODEL_FLAG.claude, model] : []), ...eff, PROMPT];
   }
   // Antigravity CLI: permissions from .dispatch/agy-settings.json (AGY_SETTINGS), one JSON result with usage.
@@ -427,7 +431,8 @@ function main(argv) {
     return r.stdout;
   };
   const planText = () => fs.readFileSync(path.join(top, config().planFile), 'utf8');
-  const npmTest = cwd => spawnSync(WINDOWS ? 'cmd.exe' : 'npm', WINDOWS ? ['/d', '/c', 'npm.cmd test'] : ['test'], { cwd, encoding: 'utf8', windowsHide: true });
+  const pm = packageManager(top);
+  const pmTest = cwd => spawnSync(...command(pm.test, WINDOWS), { cwd, encoding: 'utf8', windowsHide: true });
   const prFor = branch => JSON.parse(gh(['api', `repos/${remote.owner}/${remote.repo}/pulls?state=open&per_page=100`]))
     .find(p => p.head && p.head.ref === branch);
 
@@ -459,14 +464,14 @@ function main(argv) {
     console.log('Commits:\n' + (git(tree.path, 'log', '--oneline', 'origin/main..HEAD') || '  (none)'));
     const dirty = git(tree.path, 'status', '--porcelain');
     if (dirty) console.log('Uncommitted:\n' + dirty);
-    const test = npmTest(tree.path);
-    console.log(`npm test: ${test.status === 0 ? 'passed' : 'FAILED'}`);
+    const test = pmTest(tree.path);
+    console.log(`${pm.name} test: ${test.status === 0 ? 'passed' : 'FAILED'}`);
     if (test.status !== 0) console.log((test.stdout + test.stderr).split('\n').slice(-25).join('\n'));
     logRun(tree.path, s, test.status === 0, log, gitDir);
     if (usage.reviewDue(gitDir)) console.log('Usage review due: run /tune (or npx --no-install agent-workflow usage report).');
     const bodyFile = ['BLOCKED.md', 'RESULT.md'].map(f => path.join(tree.path, '.dispatch', f)).find(f => fs.existsSync(f));
     if (!o.publish) return console.log(bodyFile ? `PR body ready: ${path.basename(bodyFile)}. Run with --publish to push it.` : 'The agent wrote no RESULT.md or BLOCKED.md.');
-    if (test.status !== 0 && s.state !== 'blocked') throw new Error('Not publishing: npm test fails and the run is not marked blocked.');
+    if (test.status !== 0 && s.state !== 'blocked') throw new Error(`Not publishing: ${pm.name} test fails and the run is not marked blocked.`);
     git(tree.path, 'push', 'origin', `HEAD:refs/heads/${tree.branch}`);
     const pr = prFor(tree.branch);
     // The agent's own summary, then what the diff actually touches, so the two can be compared at review.
@@ -542,8 +547,8 @@ function main(argv) {
   if (!(minutes > 0 && minutes <= 240)) throw new Error('--minutes must be a number of minutes from 1 to 240.');
   const usd = LIMITS[tier].usd;
   const read = readText ? readText.split(',').map(f => f.trim()).filter(Boolean) : [];
-  const brief = prNumber => buildBrief({ agent, phase, tier, branch, pr: prNumber, note, minutes, read, takeover });
-  const words = agentCommand({ agent, model: picked.model, usd, effort });
+  const brief = prNumber => buildBrief({ agent, phase, tier, branch, pr: prNumber, note, minutes, read, takeover, pm: pm.name });
+  const words = agentCommand({ agent, model: picked.model, usd, effort, pm: pm.name });
   // The account a Claude run bills, checked before anything is pushed.
   const acct = account ? checkAccount(account) : { ok: true };
   // One run at a time (Phase 78, 3), across every worktree.
@@ -551,7 +556,7 @@ function main(argv) {
   const busyText = busy && `${busy.t.branch} is still running (started ${busy.s.started}): one dispatched run at a time.`;
   if (o['dry-run']) {
     console.log(`${busyText ? `Would refuse: ${busyText}\n` : ''}${acct.error ? `Would refuse: ${acct.error}\n` : ''}` +
-      `Would use ${dir} on ${branch}${existing ? ' (existing worktree)' : ''} from ${first ? `${first.branch}'s last commit (${base.slice(0, 7)})` : 'origin/main'}, ` +
+      `Would use ${dir} on ${branch}${existing ? ' (existing worktree)' : ` (installed with ${pm.install.join(' ')})`} from ${first ? `${first.branch}'s last commit (${base.slice(0, 7)})` : 'origin/main'}, ` +
       `claim it with a draft PR${first ? ` and close ${first.branch}'s PR #${first.run.pr}` : ''}, ` +
       `and run${account ? ` on the ${account} Claude account` : ''}${effort ? `, effort ${effort}` : ''}, stopped after ${minutes} minutes${agent === 'claude' ? ` or $${usd}` : ''}:\n  ${words.map(quote).join(' ')}\n`);
     return console.log(brief(null));
@@ -567,8 +572,10 @@ function main(argv) {
       git(top, 'worktree', 'add', '-b', branch, dir, base);
       if (!first) git(dir, 'branch', '--unset-upstream');
     }
-    const ci = spawnSync(WINDOWS ? 'cmd.exe' : 'npm', WINDOWS ? ['/d', '/c', 'npm.cmd ci'] : ['ci'], { cwd: dir, stdio: 'inherit' });
-    if (ci.status !== 0) throw new Error('npm ci failed in the new worktree.');
+    // A clean install with the project's own package manager (npm ci, pnpm install --frozen-lockfile, …).
+    const install = packageManager(dir);
+    const ci = spawnSync(...command(install.install, WINDOWS), { cwd: dir, stdio: 'inherit' });
+    if (ci.status !== 0) throw new Error(`${install.install.join(' ')} failed in the new worktree.`);
   }
   // .dispatch/ stays out of every worktree's commits (info/exclude is shared by all worktrees).
   const exclude = path.join(gitDir, 'info', 'exclude');

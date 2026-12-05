@@ -10,6 +10,7 @@ const { spawnSync } = require('node:child_process');
 const { agentOf, parseRemote } = require('./status');
 const usage = require('./usage');
 const { config } = require('./config');
+const { phaseEntry } = require('./plan');
 
 const WINDOW_DAYS = 30;      // follow-up fixes and reverts count this long after a merge
 const LOOKBACK_DAYS = 120;   // PRs merged longer ago than this are left out of the report
@@ -18,11 +19,11 @@ const CACHE = 'pr-outcomes.json';
 
 const phaseOf = title => (/\bPhase (\d+[a-z]?)\b/i.exec(title || '') || [])[1] || null;
 
-// The tier docs/PLAN.md gives a phase: its phase-list line ("**Phase 73.** ... **Tier:** high-risk.").
+// The tier the plan gives a phase, in any format tools/plan.js reads (a phase-list line with **Tier:**, a Tier line
+// under its heading, or a run-order table row), or 'unknown'.
 function tierOf(phase, plan) {
-  if (!phase) return 'unknown';
-  const line = String(plan || '').split('\n').find(l => l.includes(`**Phase ${phase}.**`) || l.includes(`**${phase}.**`));
-  return (/\*\*Tier:\*\* ([a-z-]+)/.exec(line || '') || [])[1] || 'unknown';
+  const entry = phaseEntry(plan, phase);
+  return entry ? entry.tier : 'unknown';
 }
 
 // One PR's outcome from what GitHub and git say about it.
