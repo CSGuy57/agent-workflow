@@ -9,6 +9,7 @@ const DEFAULTS = {
   planFile: 'docs/PLAN.md',                            // each phase's tier: a phase-list line, a heading's Tier line or a table row (tools/plan.js)
   agentsFile: 'AGENTS.md',                             // shared rules; its "PR Review Checklist" feeds the reviewer
   handoffFile: 'HANDOFF.md',                           // live-state file agents must not edit
+  baseBranch: 'main',                                  // the branch pull requests merge into (`master` in older repos)
   statusChecks: '',                                    // a module in the project (relative path) whose function returns extra `status` warnings
   sopDocs: [],                                         // docs a finished phase updates at the section it names
   referenceDocs: [],                                   // docs agents open only at the section a phase names
@@ -38,6 +39,8 @@ function pathMatcher(pattern) {
 const matchesAny = (patterns, file) => patterns.some(p => pathMatcher(p)(normalize(file)));
 const normalize = p => String(p).replace(/\\/g, '/').replace(/^(?:\.\/)+/, '');
 const PATH_KEYS = ['planFile', 'agentsFile', 'handoffFile'];
+// A branch name passed to git and the GitHub API: letters, digits, `.`, `_`, `-` and inner `/`, no `..`, no leading `-`.
+const BRANCH = /^(?!-)(?!.*\.\.)[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*$/;
 
 // A relative path that stays inside the project: not empty, not absolute, no `..`.
 function safeRelative(p) {
@@ -58,6 +61,7 @@ function parseConfig(text, label) {
     if (typeof v !== typeof DEFAULTS[k] || Array.isArray(v) !== Array.isArray(DEFAULTS[k])) throw new Error(`${label}: "${k}" must be a ${Array.isArray(DEFAULTS[k]) ? 'list' : typeof DEFAULTS[k]}.`);
     if (Array.isArray(v) && v.some(x => typeof x !== 'string')) throw new Error(`${label}: "${k}" must be a list of strings.`);
   }
+  if ('baseBranch' in given && !BRANCH.test(given.baseBranch)) throw new Error(`${label}: "baseBranch" must be a plain branch name such as main or master.`);
   for (const k of PATH_KEYS) if (k in given && !safeRelative(given[k])) throw new Error(`${label}: "${k}" must be a relative path inside the project.`);
   if (given.statusChecks && !safeRelative(given.statusChecks)) throw new Error(`${label}: "statusChecks" must be a relative path inside the project.`);
   for (const k of ['referenceDocs', 'sopDocs']) for (const p of given[k] || []) if (!safeRelative(p)) throw new Error(`${label}: "${k}" entry "${p}" must be a relative path inside the project.`);

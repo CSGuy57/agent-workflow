@@ -90,3 +90,17 @@ assert.doesNotMatch(render(report, merges, []), /dashboard/i);
   assert.deepEqual(projectChecks(dir, () => ''), [], 'no hook configured: nothing');
   setConfig();
 }
+
+// A repo on master (baseBranch): the main checkout on master is fine, and spent worktrees are measured against origin/master.
+{
+  const { setConfig } = require('../tools/config');
+  setConfig({ baseBranch: 'master' });
+  const onMaster = withFacts().map((t, i) => i === 0 ? { ...t, branch: 'master' } : t);
+  const w = buildReport(onMaster, prs).warnings.join('\n');
+  assert.doesNotMatch(w, /Main checkout is on/, 'master is the release branch here');
+  assert.match(w, /antigravity\/old .* nothing beyond origin\/master/);
+  assert.match(buildReport(withFacts(), prs).warnings.join('\n'), /Main checkout is on main, not master/);
+  assert.match(render(report, ['2026-12-04  #50  x']), /Last merges to master:/);
+  setConfig();
+}
+console.log('status baseBranch tests: passed');
