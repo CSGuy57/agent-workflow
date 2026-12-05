@@ -1,0 +1,94 @@
+# Opens (or updates) a pull request in every project listed in adopters.json that moves its agent-workflow pin to the
+# commit just pushed to main, with its lockfile and its shared rules block re-synced (tools/bump.js). It never merges:
+# each project's own checks run on the pull request, and the owner merges it or closes it.
+#
+# Needs the secret ADOPTERS_TOKEN: a token that can push branches and open pull requests in those repos (a
+# fine-grained personal access token for the MRT3216 organization with Contents and Pull requests set to Read and
+# write on the listed repos). A token, unlike the built-in GITHUB_TOKEN, also starts the projects' own checks.
+# Without the secret the run only warns.
+name: Bump adopters
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  list:
+    runs-on: ubuntu-latest
+    outputs:
+      repos: ${{ steps.list.outputs.repos }}
+      ready: ${{ steps.list.outputs.ready }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: list
+        env:
+          HAS_TOKEN: ${{ secrets.ADOPTERS_TOKEN != '' }}
+        run: |
+          echo "repos=$(node -e "process.stdout.write(JSON.stringify(require('./adopters.json').repos))")" >> "$GITHUB_OUTPUT"
+          if [ "$HAS_TOKEN" = "true" ]; then echo "ready=true" >> "$GITHUB_OUTPUT"
+          else echo "::warning::ADOPTERS_TOKEN is not set, so no bump pull requests were opened. See the comment at the top of this workflow."; echo "ready=false" >> "$GITHUB_OUTPUT"; fi
+
+  bump:
+    needs: list
+    if: needs.list.outputs.ready == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        repo: ${{ fromJSON(needs.list.outputs.repos) }}
+    # A newer push replaces an older run for the same project: only the latest commit is worth a pull request.
+    concurrency:
+      group: bump-${{ matrix.repo }}
+      cancel-in-progress: true
+    env:
+      BRANCH: agent-workflow/bump
+      REPO: ${{ matrix.repo }}
+      SHA: ${{ github.sha }}
+      GH_TOKEN: ${{ secrets.ADOPTERS_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: aw
+          fetch-depth: 0
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ matrix.repo }}
+          token: ${{ secrets.ADOPTERS_TOKEN }}
+          path: project
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Set up pnpm (pnpm projects)
+        if: hashFiles('project/pnpm-lock.yaml') != ''
+        uses: pnpm/action-setup@v4
+        with:
+          package_json_file: project/package.json
+      - name: Bump the pin, lockfile and rules block
+        working-directory: project
+        run: |
+          base="$(git rev-parse --abbrev-ref HEAD)"
+          echo "BASE=$base" >> "$GITHUB_ENV"
+          git checkout -B "$BRANCH"
+          node ../aw/bin/agent-workflow.js bump --ref "$SHA" --body ../body.md
+      - name: Push and open or update the pull request
+        working-directory: project
+        run: |
+          if [ -z "$(git status --porcelain)" ]; then echo "Already on ${SHA:0:7}: nothing to do."; exit 0; fi
+          git config user.name "agent-workflow bump"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -qm "Bump agent-workflow to ${SHA:0:7}"
+          # The branch belongs to this workflow: each run rebuilds it from the base branch.
+          git push --force origin "HEAD:refs/heads/$BRANCH"
+          title="Bump agent-workflow to ${SHA:0:7}"
+          owner="${REPO%%/*}"
+          number="$(gh api "repos/$REPO/pulls?state=open&head=$owner:$BRANCH" --jq '.[0].number // empty')"
+          if [ -n "$number" ]; then
+            gh api -X PATCH "repos/$REPO/pulls/$number" -f title="$title" -F body=@../body.md --jq .html_url
+          else
+            gh api "repos/$REPO/pulls" -f title="$title" -f head="$BRANCH" -f base="$BASE" -F body=@../body.md --jq .html_url
+          fi
