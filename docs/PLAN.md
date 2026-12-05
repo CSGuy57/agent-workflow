@@ -16,7 +16,11 @@ One private repo holds the multi-agent workflow that Daniel's projects share, so
 - **C. Plugin and rules block.** Package the commands and skill; write the shared rules block (only the project-neutral rules: worktrees, draft-PR claim, cross-vendor review, quota preflight, handoff in PR body) plus the sync and drift check. Tag `v0.3.0`.
 - **D. Adopt in sponsors (needs Daniel's yes before any push or PR there).** One PR: add the dependency, `agent-workflow.json`, replace `tools/` copies with wrappers, add the rules block and drift test. Must wait until no dispatched run is mid-flight on the laptop, since dispatch state lives in `tools/`. Daniel releases it as usual.
 - **E. Onboard project 2..N.** One command (`agent-workflow init`) writes `agent-workflow.json`, the rules block and the drift test.
-- **F. API reviewer** (after Phase 78 step 8 settles), built here once.
+- **F. API reviewer** (moves here from the sponsors repo's Phase 78 step 8). A single-call reviewer using the Anthropic API, not `claude -p`.
+  - Credit facts: the Max API credits cover the API, Agent SDK and Playground but **not Claude Code** (`claude -p`). So the key serves this reviewer only, never a headless-Claude backup for Codex.
+  - Not claimable until about 2026-12-10 (7-day wait). The Console org "Daniel's Individual Org" exists on the free plan, with no card and no key yet.
+  - Setup once claimed (Daniel's steps in the Console): workspace `mrt-sponsors`, $90 monthly limit, auto-reload off, key stored as `MRT_ANTHROPIC_KEY` (never `ANTHROPIC_API_KEY`, which Claude Code would bill to the API).
+  - Build the reviewer code here first against a stub; wire in the key after the credit is claimed.
 
 ## Rules for this repo
 
