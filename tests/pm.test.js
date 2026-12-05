@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { packageManager, command } = require('../tools/pm');
+const { packageManager, runScript, command } = require('../tools/pm');
 
 const project = files => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aw-pm-'));
@@ -26,4 +26,7 @@ assert.deepEqual(pick(project({ 'package.json': 'not json', 'pnpm-lock.yaml': ''
 
 assert.deepEqual(command(['pnpm', 'install', '--frozen-lockfile'], false), ['pnpm', ['install', '--frozen-lockfile']]);
 assert.deepEqual(command(['pnpm', 'test'], true), ['cmd.exe', ['/d', '/c', 'pnpm test']], 'Windows runs the .cmd shim through cmd.exe');
+assert.deepEqual(runScript('npm', 'rules', ['check']), ['npm', 'run', 'rules', '--', 'check'], 'npm needs -- before arguments');
+assert.deepEqual(runScript('pnpm', 'rules', ['check']), ['pnpm', 'run', 'rules', 'check'], 'pnpm would pass a -- on to the script');
+assert.deepEqual(runScript('npm', 'status'), ['npm', 'run', 'status']);
 console.log('pm tests: passed');

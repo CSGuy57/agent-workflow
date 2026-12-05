@@ -2,8 +2,9 @@
 // Sets a project up for the shared workflow in one step, and is safe to run again (it never overwrites what exists):
 //   agent-workflow.json   created with the owner's name when absent
 //   the rules file        (agentsFile, AGENTS.md by default) created when absent; the shared rules block added or updated
-//   package.json          the agent-workflow dependency (pinned to --ref, a full commit SHA) and the npm run names, each only
+//   package.json          the agent-workflow dependency (pinned to --ref, a full commit SHA) and the script names, each only
 //                         when absent; a "test" script only when the project has none (otherwise it says what to add)
+// What it tells you to run next uses the project's package manager (tools/pm.js: npm, pnpm, yarn or bun).
 // Writes only regular files inside the project: a symlink or junction at a destination, or in the folders leading to it,
 // stops init before anything is written. Run it from the project:
 //   npx github:CSGuy57/agent-workflow#SHA init --ref SHA
@@ -12,6 +13,7 @@ const path = require('node:path');
 const { parseArgs } = require('node:util');
 const { root, loadConfig } = require('./config');
 const { withBlock, blockState, sharedText } = require('./rules');
+const { packageManager, runScript } = require('./pm');
 
 const REPO = 'github:CSGuy57/agent-workflow';
 const SCRIPTS = { review: 'agent-workflow review', status: 'agent-workflow status', dispatch: 'agent-workflow dispatch', usage: 'agent-workflow usage', quality: 'agent-workflow quality', rules: 'agent-workflow rules' };
@@ -39,9 +41,11 @@ function checkInstalledMatches(dir) {
   }
 }
 
-// What init would do in `dir`: { steps: [{ file, action, content }], notes: [string] }. Reads only.
+// What init would do in `dir`: { steps: [{ file, action, content }], notes: [string], pm }. Reads only.
+// pm: the project's package manager name, for the commands init names.
 function plan(dir, { owner = 'the owner', ref = '' } = {}) {
   const steps = [], notes = [];
+  const pm = packageManager(dir).name;
   const read = f => { const p = safeDest(dir, f); return fs.existsSync(p) ? fs.readFileSync(p, 'utf8').replace(/^\uFEFF/, '') : null; };
   if (ref && !/^[0-9a-f]{40}$/i.test(ref)) throw new Error('--ref must be a full 40-character commit SHA, so the pin cannot move.');
   checkInstalledMatches(dir);
@@ -65,10 +69,10 @@ function plan(dir, { owner = 'the owner', ref = '' } = {}) {
     }
     for (const [name, cmd] of Object.entries(SCRIPTS)) if (!(name in next.scripts)) { next.scripts[name] = cmd; changed = true; }
     if (!next.scripts.test) { next.scripts.test = CHECK; changed = true; }
-    else if (!next.scripts.test.includes(CHECK) && !next.scripts.test.includes('rules check')) notes.push(`Add the drift check to this project's test command, or it never runs: append \`&& npm run rules -- check\` to the "test" script in package.json (currently: ${next.scripts.test}).`);
+    else if (!/\brules (?:-- )?check\b/.test(next.scripts.test)) notes.push(`Add the drift check to this project's test command, or it never runs: append \`&& ${runScript(pm, 'rules', ['check']).join(' ')}\` to the "test" script in package.json (currently: ${next.scripts.test}).`);
     if (changed) steps.push({ file: 'package.json', action: 'update', content: JSON.stringify(next, null, 2) + '\n' });
   } else notes.push('No package.json: the tools run through npx (npx github:CSGuy57/agent-workflow#SHA status). Run `agent-workflow rules check` from your test runner to catch drift.');
-  return { steps, notes };
+  return { steps, notes, pm };
 }
 
 function main(argv) {
@@ -76,7 +80,7 @@ function main(argv) {
   const dir = root();
   let result;
   try { result = plan(dir, { owner: values.owner, ref: values.ref }); } catch (e) { console.error(e.message); return 1; }
-  const { steps, notes } = result;
+  const { steps, notes, pm } = result;
   if (!steps.length) console.log('Already set up: nothing to change.');
   for (const s of steps) {
     console.log(`${values['dry-run'] ? 'Would ' + s.action : s.action === 'create' ? 'Created' : 'Updated'}: ${s.file}`);
@@ -86,7 +90,7 @@ function main(argv) {
     fs.writeFileSync(dest, s.content, { flag: s.action === 'create' ? 'wx' : 'w' });   // wx: never write through something that appeared meanwhile
   }
   for (const n of notes) console.log(`NOTE: ${n}`);
-  if (steps.length && !values['dry-run']) console.log('Next: npm install, then npm test. If the rules check reports drift, run `npm run rules -- sync`. Edit agent-workflow.json for this project (tools/config.js lists every key).');
+  if (steps.length && !values['dry-run']) console.log(`Next: ${pm} install, then ${pm} test. If the rules check reports drift, run \`${runScript(pm, 'rules', ['sync']).join(' ')}\`. Edit agent-workflow.json for this project (tools/config.js lists every key).`);
   return 0;
 }
 
