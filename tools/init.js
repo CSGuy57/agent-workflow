@@ -16,7 +16,7 @@ const { withBlock, blockState, sharedText } = require('./rules');
 const { packageManager, runScript } = require('./pm');
 
 const REPO = 'github:CSGuy57/agent-workflow';
-const SCRIPTS = { review: 'agent-workflow review', status: 'agent-workflow status', dispatch: 'agent-workflow dispatch', usage: 'agent-workflow usage', quality: 'agent-workflow quality', rules: 'agent-workflow rules' };
+const SCRIPTS = { review: 'agent-workflow review', status: 'agent-workflow status', dispatch: 'agent-workflow dispatch', usage: 'agent-workflow usage', quality: 'agent-workflow quality', rules: 'agent-workflow rules', gate: 'agent-workflow gate' };
 const CHECK = 'agent-workflow rules check';
 
 // The destination's full path, refused when it, or any folder on the way, is a symlink or junction (a link could

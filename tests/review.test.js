@@ -177,6 +177,7 @@ eq(parseArgs(['--with=gemini', '--dry-run']), {
   includeDocs: false,
   post: false,
   highRisk: false,
+  printPrompt: false,
   help: false
 }, 'parses --with=gemini and --dry-run');
 

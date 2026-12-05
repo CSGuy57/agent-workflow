@@ -14,6 +14,7 @@ const DEFAULTS = {
   sopDocs: [],                                         // docs a finished phase updates at the section it names
   referenceDocs: [],                                   // docs agents open only at the section a phase names
   generatedPaths: ['package-lock.json'],               // files a review skips: a path, a folder (`convex/_generated/`) or a glob (`*`, `**`)
+  ownerReviewPaths: [],                                // paths whose change always stops for the owner (`agent-workflow gate`), on top of its built-in list
   forbiddenActions: [],                                // extra things a headless agent must never do ("run `clasp`")
   claudeTools: []                                      // extra Bash(...) rules headless Claude may run unasked
 };
@@ -66,12 +67,14 @@ function parseConfig(text, label) {
   if (given.statusChecks && !safeRelative(given.statusChecks)) throw new Error(`${label}: "statusChecks" must be a relative path inside the project.`);
   for (const k of ['referenceDocs', 'sopDocs']) for (const p of given[k] || []) if (!safeRelative(p)) throw new Error(`${label}: "${k}" entry "${p}" must be a relative path inside the project.`);
   for (const t of given.claudeTools || []) if (!safeTool(t)) throw new Error(`${label}: claudeTools entry "${t}" must look like Bash(npm run <script>), Bash(pnpm run <script>), Bash(pnpm <script>) or Bash(node <file>.js): a bare node or npm run, or a package manager command such as pnpm exec, would let headless Claude run anything.`);
+  for (const g of given.ownerReviewPaths || []) if (!safeRelative(g.replace(/\/+$/, ''))) throw new Error(`${label}: ownerReviewPaths entry "${g}" must be a relative path inside the project.`);
   for (const g of given.generatedPaths || []) {
     if (!safeRelative(g.replace(/\/+$/, ''))) throw new Error(`${label}: generatedPaths entry "${g}" must be a relative path inside the project.`);
     if (/^(?:\*\*?\/?)+\*?$/.test(normalize(g))) throw new Error(`${label}: generatedPaths entry "${g}" would skip every file.`);
   }
   const out = { ...DEFAULTS, ...given };
   out.generatedPaths = out.generatedPaths.map(normalize);
+  out.ownerReviewPaths = out.ownerReviewPaths.map(normalize);
   for (const k of PATH_KEYS) out[k] = normalize(out[k]);
   return out;
 }
