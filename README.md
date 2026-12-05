@@ -10,3 +10,12 @@ Shared multi-agent workflow (dispatch, cross-vendor review, status, usage, quali
 - `rules/shared-rules.md` is the shared rules text; `npx --no-install agent-workflow rules sync` writes it between markers in a project's rules file and `rules check` (put it in the project's tests) fails on drift.
 
 Nothing depends on this repo yet; adopting it in the sponsors repo is Phase D and needs the owner's yes. Run the tests: `npm test`.
+
+## Adding a project
+
+From the project's root (no install needed first), pinned to a commit of this repo:
+
+    npx github:CSGuy57/agent-workflow#COMMIT init --owner "Name" --ref COMMIT
+    npm install && npm test
+
+`init` creates `agent-workflow.json`, adds the shared rules block to `AGENTS.md`, adds the dependency and the `npm run` names to `package.json`, and a drift test when the project has a `tests/` folder. It never overwrites what exists and is safe to run again; `--dry-run` shows what it would do. Then edit `agent-workflow.json` for the project (`tools/config.js` lists every key).
