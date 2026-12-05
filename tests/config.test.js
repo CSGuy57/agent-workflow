@@ -71,3 +71,16 @@ setConfig();
 console.log('config hardening tests: passed');
 assert.equal(parseConfig('{ "statusChecks": "tools/status-checks.js" }', 'cfg').statusChecks, 'tools/status-checks.js');
 assert.throws(() => parseConfig('{ "statusChecks": "../x.js" }', 'cfg'), /statusChecks/);
+
+// A base branch with no agent-workflow.json: the branch's new config must not hide its own files either.
+{
+  const repo3 = fs.mkdtempSync(path.join(os.tmpdir(), 'aw-review-nobase-'));
+  git(repo3, 'init', '-q', '-b', 'main'); git(repo3, 'config', 'user.email', 't@t'); git(repo3, 'config', 'user.name', 't');
+  fs.writeFileSync(path.join(repo3, 'a.js'), '1\n'); git(repo3, 'add', '-A'); git(repo3, 'commit', '-qm', 'base');
+  git(repo3, 'checkout', '-qb', 'feature');
+  fs.writeFileSync(path.join(repo3, 'agent-workflow.json'), '{ "generatedPaths": ["a.js"] }');
+  fs.writeFileSync(path.join(repo3, 'a.js'), '2\n'); git(repo3, 'add', '-A'); git(repo3, 'commit', '-qm', 'hide');
+  const out3 = spawnSync(process.execPath, [path.join(__dirname, '..', 'bin', 'agent-workflow.js'), 'review', '--with=codex', '--dry-run'], { cwd: repo3, encoding: 'utf8' });
+  assert.match(out3.stdout, /Included files \(2\): a\.js, agent-workflow\.json/, 'with no config on the base, defaults apply: ' + out3.stdout + out3.stderr);
+}
+console.log('config base-default tests: passed');
