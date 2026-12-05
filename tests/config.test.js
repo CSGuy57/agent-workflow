@@ -39,3 +39,33 @@ assert.equal(isGeneratedPath('sponsor-workbook/webapp.html'), false, 'generated 
 assert.equal(isGeneratedPath('package-lock.json'), true);
 setConfig();
 console.log('config tests: passed');
+
+// Hardening (review of PR 1)
+const { parseConfig } = require('../tools/config');
+const parse = body => () => parseConfig(body, 'cfg');
+assert.equal(parseConfig('\uFEFF{ "owner": "Sam" }', 'cfg').owner, 'Sam', 'a byte-order mark (PowerShell, Notepad) is tolerated');
+assert.throws(parse('{ "__proto__": {} }'), /unknown key/, 'inherited names are not keys');
+for (const p of ['/etc/x', '../x', 'a/../../x', 'C:\\x', '']) assert.throws(parse(JSON.stringify({ agentsFile: p })), /relative path inside the project/, `agentsFile ${p}`);
+assert.throws(parse('{ "sopDocs": ["../x.md"] }'), /relative path/);
+assert.deepEqual(parseConfig('{ "generatedPaths": ["./dist-assets\\\\bundle.js"] }', 'cfg').generatedPaths, ['dist-assets/bundle.js'], 'entries are normalised like changed paths');
+for (const t of ['Bash', 'Bash(*)', 'Bash(node:*)', 'Bash(npm run)', 'Bash(npm run x; rm -rf ~)', 'Bash(npm run `x`)', 'Bash(npm run $X)', 'Bash(npm run a,b)', 'Bash(npm run "x")', 'Bash(node a.js %PATH%)', 'Read'])
+  assert.throws(parse(JSON.stringify({ claudeTools: [t] })), /claudeTools entry/, `rejects ${t}`);
+for (const t of ['Bash(npm run test:*)', 'Bash(npm run build-page)', 'Bash(node tools/build.js)'])
+  assert.deepEqual(parseConfig(JSON.stringify({ claudeTools: [t] }), 'cfg').claudeTools, [t], `accepts ${t}`);
+
+// The reviewer takes its rules from the base branch: a branch cannot exclude its own files or its own config.
+const { spawnSync } = require('node:child_process');
+const git = (cwd, ...a) => spawnSync('git', a, { cwd, encoding: 'utf8' });
+const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'aw-review-'));
+git(repo, 'init', '-q', '-b', 'main'); git(repo, 'config', 'user.email', 't@t'); git(repo, 'config', 'user.name', 't');
+fs.writeFileSync(path.join(repo, 'agent-workflow.json'), '{ "generatedPaths": ["gen.txt"] }');
+fs.writeFileSync(path.join(repo, 'a.js'), '1\n'); git(repo, 'add', '-A'); git(repo, 'commit', '-qm', 'base');
+git(repo, 'checkout', '-qb', 'feature');
+fs.writeFileSync(path.join(repo, 'agent-workflow.json'), '{ "generatedPaths": ["gen.txt", "a.js", "agent-workflow.json"] }');
+fs.writeFileSync(path.join(repo, 'a.js'), '2\n'); git(repo, 'commit', '-qam', 'hide');
+const out = spawnSync(process.execPath, [path.join(__dirname, '..', 'bin', 'agent-workflow.js'), 'review', '--with=codex', '--dry-run'], { cwd: repo, encoding: 'utf8' });
+assert.ok(!/Docs\/generated-only/.test(out.stdout), 'the branch\'s own config does not hide its changes: ' + out.stdout + out.stderr);
+setConfig({ generatedPaths: ['agent-workflow.json'] });
+assert.equal(isGeneratedPath('agent-workflow.json'), false, 'agent-workflow.json is always reviewable');
+setConfig();
+console.log('config hardening tests: passed');

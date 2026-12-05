@@ -138,7 +138,7 @@ function main([action]) {
     fs.writeFileSync(path.join(dir, REVIEWED), JSON.stringify({ date: new Date().toISOString(), runs: records.length }));
     return console.log(`Review recorded (${records.length} runs).`);
   }
-  throw new Error('Usage: node tools/usage.js report|due|mark');
+  throw new Error('Usage: agent-workflow usage report|due|mark');
 }
 
 if (require.main === module) {

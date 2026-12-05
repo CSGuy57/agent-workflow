@@ -70,7 +70,7 @@ function buildReport(trees, prs, now = Date.now()) {
     if (prs !== null && !pr && t.ahead > 0 && !(now - t.firstAt < CLAIM_AFTER_MS)) {
       warnings.push(`${branch} (${row(rows).where}) has ${t.ahead} commit(s) over 2 hours old and no PR: push and open a draft PR before more work.`);
     }
-    if (t.run && ['done', 'blocked', 'failed', 'quota'].includes(t.run.state)) warnings.push(`${branch}: dispatched run ${t.run.state}; collect it with node tools/dispatch.js collect --topic ${path.basename(t.path).replace(/^wt-/, '')}.`);
+    if (t.run && ['done', 'blocked', 'failed', 'quota'].includes(t.run.state)) warnings.push(`${branch}: dispatched run ${t.run.state}; collect it with agent-workflow dispatch collect --topic ${path.basename(t.path).replace(/^wt-/, '')}.`);
     if (pr && t.unpushed) warnings.push(`${branch} has ${t.unpushed} unpushed commit(s): PR #${pr.number} does not show them.`);
     if (!pr && !t.ahead && !t.dirty) warnings.push(`${branch} (${row(rows).where}) has nothing beyond ${BASE}: merged or never started; remove it with git worktree remove.`);
   });

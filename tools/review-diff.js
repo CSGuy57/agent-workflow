@@ -18,7 +18,7 @@ const CLAUDE_REVIEW_MODEL = 'sonnet';
 const CLAUDE_REVIEW_USD = { routine: 3, 'high-risk': 5 };   // Dan, 2026-12-05: $1 ran out on a 79 KB diff; tune from the ledger
 const REVIEW_TIMEOUT_MS = 10 * 60 * 1000;
 
-const { config } = require('./config');
+const { config, setConfig, parseConfig } = require('./config');
 const MAX_DIFF_BYTES = 180000;
 const DEFAULT_MONTHLY_CREDITS = 1500;
 const EFFORT_CREDIT_BUFFER = { lite: 35, balanced: 180 };
@@ -28,6 +28,7 @@ const normalizePath = p => String(p || '').replace(/\\/g, '/').replace(/^\.\//, 
 function isGeneratedPath(filePath) {
   const p = normalizePath(filePath);
   if (!p) return false;
+  if (p === 'agent-workflow.json') return false;   // the review rules are always reviewed
   if (config().generatedPaths.includes(p)) return true;
   if (/(?:^|\/)(?:dist|build)\//.test(p)) return true;
   return /\.(?:lock|min\.js|min\.css|map|svg)$/i.test(p);
@@ -427,7 +428,7 @@ function requestCopilotReview(effort, prNumber, monthlyAllowance, dryRun, cwd) {
 
 function usageText() {
   return [
-    'Usage: npm run review -- [options]',
+    'Usage: agent-workflow review [options]',
     '',
     'Options:',
     '  --with=gemini|claude|codex  Override the reviewer (Codex for claude/*, Claude on Sonnet for codex/* and',
@@ -491,6 +492,10 @@ async function main(argv = process.argv.slice(2)) {
     const hasMain = runGit(['rev-parse', '--verify', 'main'], repoRoot).status === 0;
     base = hasMain ? 'main' : 'origin/main';
   }
+
+  // The review rules come from the base branch, not from the branch under review: a change cannot exclude itself.
+  const baseConfig = runGit(['show', `${base}:agent-workflow.json`], repoRoot);
+  setConfig(baseConfig.status === 0 ? parseConfig(baseConfig.stdout, `${base}:agent-workflow.json`) : undefined);
 
   const dirtyRes = runGit(['status', '--porcelain'], repoRoot);
   if (dirtyRes.status === 0 && dirtyRes.stdout.trim()) {
@@ -560,8 +565,8 @@ async function main(argv = process.argv.slice(2)) {
     return 0;
   }
 
-  const agentsPath = path.join(repoRoot, config().agentsFile);
-  const checklist = fs.existsSync(agentsPath) ? extractChecklist(fs.readFileSync(agentsPath, 'utf8')) : '';
+  const baseAgents = runGit(['show', `${base}:${config().agentsFile}`], repoRoot);   // the base's checklist, for the same reason
+  const checklist = baseAgents.status === 0 ? extractChecklist(baseAgents.stdout) : '';
   const prompt = buildPrompt({ base, branch, codeFiles, docFiles, generatedFiles, checklist, diff });
   const review = (who, model) => {
     const { cmd, args } = buildCliInvocation(who, model, process.platform, { highRisk: opts.highRisk });

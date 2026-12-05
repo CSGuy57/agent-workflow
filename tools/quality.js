@@ -101,7 +101,7 @@ function qualityReport(outcomes, tokensByPr = {}) {
 }
 
 function main([action]) {
-  if (action !== 'report') throw new Error('Usage: node tools/quality.js report');
+  if (action !== 'report') throw new Error('Usage: agent-workflow quality report');
   const run = (cmd, args, cwd) => spawnSync(cmd, args, { cwd, encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
   const git = (cwd, ...args) => {
     const r = run('git', args, cwd);

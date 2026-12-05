@@ -96,10 +96,10 @@ function checkInputs({ agent, phase, topic, tier }) {
 function pickModel(agent, tier, override) {
   const model = override || MODELS[agent][tier];
   if (!MODEL_FLAG[agent]) {
-    return override ? { error: `The ${agent} CLI's model option is not confirmed yet: set MODEL_FLAG in tools/dispatch.js first.` }
+    return override ? { error: `The ${agent} CLI's model option is not confirmed yet: set MODEL_FLAG in the agent-workflow package's tools/dispatch.js first.` }
       : { model: null, note: `${agent} runs on the model saved in its own settings; check it is the ${tier} model.` };
   }
-  return model ? { model } : { error: `No ${agent} model for tier ${tier} yet: fill MODELS in tools/dispatch.js or pass --model.` };
+  return model ? { model } : { error: `No ${agent} model for tier ${tier} yet: fill MODELS in the agent-workflow package's tools/dispatch.js or pass --model.` };
 }
 
 // A phase's tier and kind of work, from its entry in docs/PLAN.md's phase list ("**Phase 68.** … **Tier:** standard").
@@ -463,7 +463,7 @@ function main(argv) {
     console.log(`npm test: ${test.status === 0 ? 'passed' : 'FAILED'}`);
     if (test.status !== 0) console.log((test.stdout + test.stderr).split('\n').slice(-25).join('\n'));
     logRun(tree.path, s, test.status === 0, log, gitDir);
-    if (usage.reviewDue(gitDir)) console.log('Usage review due: run /tune (or node tools/usage.js report).');
+    if (usage.reviewDue(gitDir)) console.log('Usage review due: run /tune (or npx --no-install agent-workflow usage report).');
     const bodyFile = ['BLOCKED.md', 'RESULT.md'].map(f => path.join(tree.path, '.dispatch', f)).find(f => fs.existsSync(f));
     if (!o.publish) return console.log(bodyFile ? `PR body ready: ${path.basename(bodyFile)}. Run with --publish to push it.` : 'The agent wrote no RESULT.md or BLOCKED.md.');
     if (test.status !== 0 && s.state !== 'blocked') throw new Error('Not publishing: npm test fails and the run is not marked blocked.');
@@ -483,7 +483,7 @@ function main(argv) {
     return console.log(describeRun(o.phase, proposeRun(role.kind, role.tier)));
   }
 
-  if (action !== 'start') throw new Error('Usage: node tools/dispatch.js plan|start|list|collect ... (see the top of tools/dispatch.js).');
+  if (action !== 'start') throw new Error('Usage: agent-workflow dispatch plan|start|list|collect ... (see the top of the package\'s tools/dispatch.js).');
   let topic = o.topic || `phase${o.phase}`;
   let phase = o.phase, base = 'origin/main', takeover = null, notes = null, first = null, chosen, readText = o.read, note = o.note;
   if (o.backup) {
@@ -613,7 +613,7 @@ function main(argv) {
   }
 
   console.log(`Dispatched Phase ${phase} to ${who} in ${dir} (${branch}, draft PR #${pr.number}: ${pr.html_url}); stopped after ${minutes} minutes.\n` +
-    `Check with: npm run status, or node tools/dispatch.js collect --topic ${topic}`);
+    `Check with: npx --no-install agent-workflow status, or npx --no-install agent-workflow dispatch collect --topic ${topic}`);
 }
 
 if (require.main === module) {

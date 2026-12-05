@@ -36,4 +36,29 @@ assert.equal(spawnSync(process.execPath, [cli, 'rules', 'check'], { cwd: path.jo
 assert.equal(spawnSync(process.execPath, [cli, 'rules', 'sync'], { cwd: path.join(repo, 'sub') }).status, 0);
 assert.equal(fs.existsSync(path.join(repo, 'sub', 'AGENTS.md')), false, 'no stray rules file in the subfolder');
 assert.equal(spawnSync(process.execPath, [cli, 'rules', 'check'], { cwd: path.join(repo, 'sub') }).status, 0);
+
+// Malformed markers are refused, never guessed at: a sync must not delete project text between them.
+const { BEGIN: B, END: E } = require('../tools/rules');
+for (const bad of [`${B}\nx\n`, `${E}\n${B}\n`, `${B}\na\n${B}\nb\n${E}\n`, `${B}\na\n${E}\n${B}\nb\n${E}\n`]) {
+  assert.equal(blockState(bad), 'malformed');
+  assert.throws(() => withBlock(bad), /duplicated, nested or unpaired/);
+}
+// The project's own text is kept verbatim, trailing spaces (a Markdown hard break) included.
+assert.ok(withBlock('# R\n\nlast line  \n').startsWith('# R\n\nlast line  \n\n' + B), 'trailing whitespace survives');
+assert.ok(withBlock('').startsWith(B), 'a new file starts with the block, no blank lines');
+
+// A rules file that leads outside the project (a path with .., or a symlink) is never written.
+const repo2 = fs.mkdtempSync(path.join(os.tmpdir(), 'aw-rules2-'));
+const outside = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'aw-outside-')), 'AGENTS.md');
+fs.writeFileSync(outside, '# outside\n');
+spawnSync('git', ['init', '-q'], { cwd: repo2 });
+try { fs.symlinkSync(outside, path.join(repo2, 'AGENTS.md')); } catch { /* no symlinks here (Windows without rights) */ }
+if (fs.existsSync(path.join(repo2, 'AGENTS.md'))) {
+  const r = spawnSync(process.execPath, [cli, 'rules', 'sync'], { cwd: repo2, encoding: 'utf8' });
+  assert.equal(r.status, 1); assert.match(r.stderr, /outside the project/);
+  assert.equal(fs.readFileSync(outside, 'utf8'), '# outside\n', 'the file outside is untouched');
+}
+// The CLI: its own names only; help is not an error.
+for (const odd of ['constructor', 'toString', '__proto__']) assert.equal(spawnSync(process.execPath, [cli, odd], { encoding: 'utf8' }).status, 2, odd);
+assert.equal(spawnSync(process.execPath, [cli, '--help'], { encoding: 'utf8' }).status, 0);
 console.log('rules tests: passed');

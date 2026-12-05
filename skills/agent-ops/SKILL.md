@@ -7,10 +7,10 @@ The owner should never need to type a command or decode a question. Map what the
 
 | The owner says something like | You do |
 |---|---|
-| "What's going on?" / "Where are we?" | `npx agent-workflow status -- --fetch`; answer in 3–5 lines: what each agent is doing, what is waiting for them, anything wrong. No tables unless he asks. |
+| "What's going on?" / "Where are we?" | `npx --no-install agent-workflow status -- --fetch`; answer in 3–5 lines: what each agent is doing, what is waiting for them, anything wrong. No tables unless he asks. |
 | "Start some work" / "Get the agents going" | Follow the `/dispatch` command (start). |
 | "Anything finished?" / "Check on the agents" | Follow the `/dispatch` command (collect). |
-| "How are the agents doing?" / "Are we wasting credits?" | `npx agent-workflow usage report` and `npx agent-workflow quality report`; give the two or three things that matter, in plain words. |
+| "How are the agents doing?" / "Are we wasting credits?" | `npx --no-install agent-workflow usage report` and `npx --no-install agent-workflow quality report`; give the two or three things that matter, in plain words. |
 | "Tune things" / a review is due | Follow the `/tune` command. |
 | "Start Phase N" | Read only what the plan file (`planFile` in `agent-workflow.json`), the part on how to run a phase, lists (the phase list, Dependencies, the Phase N section, and the sections it names), then begin in your own worktree with a draft PR. |
 | "Continue PR N" / "pick up PR N" | `/pickup` that PR: read its body, `git log`, and only the files its **Next step** names; carry on. |
