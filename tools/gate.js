@@ -19,13 +19,15 @@ const { parseArgs } = require('node:util');
 const { spawnSync } = require('node:child_process');
 const { config, setConfig, parseConfig, matchesAny } = require('./config');
 const { BEGIN, END } = require('./rules');
+const { isDeepStrictEqual } = require('node:util');
 const { phaseEntry, phaseLabel, TIERS } = require('./plan');
 
-// Paths every project's owner reviews, whatever the tier: CI and deploys, releases, secrets, and the settings that
-// decide what agents may do (this gate's own config included), and the Gradle wrapper, which every build runs.
+// Paths every project's owner reviews, whatever the tier: CI and deploys, releases, secrets, the settings that decide
+// what agents may do (this gate's own config included), the instructions agents read (AGENTS.md says what counts as
+// high-risk; a Markdown file would otherwise merge as docs only), and the Gradle wrapper, which every build runs.
 const OWNER_PATHS = [
   '.github/workflows/', '.github/actions/', '.github/CODEOWNERS', 'CODEOWNERS', '.github/dependabot.yml', '**/CNAME',
-  'agent-workflow.json', '.claude/settings.json', '.claude/settings.local.json', '.codex/', '.gemini/settings.json',
+  'agent-workflow.json', '.claude/', '.codex/', '.gemini/', '.mcp.json', '**/AGENTS.md', '**/CLAUDE.md', '**/GEMINI.md',
   '**/.env', '**/.env.*', '.npmrc', '**/*.pem', '**/gradle/wrapper/**', '**/gradlew', '**/gradlew.bat'
 ];
 const BUMP_BRANCH = 'agent-workflow/bump';
@@ -43,9 +45,50 @@ function rulesBlock(text) {
 // The changed paths the owner reviews: the built-in list plus the project's ownerReviewPaths.
 const ownerFiles = (files, extra = []) => files.filter(f => matchesAny([...OWNER_PATHS, ...extra], f));
 
-// An automatic pin bump: its branch, and nothing changed but package.json, a lockfile and the rules file.
+// An automatic pin bump: its branch, and nothing changed but package.json, a lockfile and the rules file. The caller
+// also checks that package.json changed only in the agent-workflow pin (pinOnly) and the rules file only inside the
+// shared block (sameOutsideBlock): the branch name alone proves nothing, since any agent can push to it.
 const isBump = (branch, files, agentsFile) => branch === BUMP_BRANCH && files.length > 0 &&
   files.every(f => f === 'package.json' || LOCKFILES.test(f) || f === agentsFile);
+
+// package.json's two versions differ in nothing but the agent-workflow dependency.
+function pinOnly(baseText, headText) {
+  const strip = t => {
+    let pkg;
+    try { pkg = JSON.parse(String(t || '').replace(/^\uFEFF/, '')); } catch { return undefined; }
+    for (const s of ['dependencies', 'devDependencies', 'optionalDependencies']) if (pkg && pkg[s]) delete pkg[s]['agent-workflow'];
+    return pkg;
+  };
+  const a = strip(baseText), b = strip(headText);
+  return a !== undefined && b !== undefined && isDeepStrictEqual(a, b);
+}
+
+// The rules file's two versions differ only inside the shared rules block.
+const outsideBlock = t => { const n = String(t || '').replace(/\r\n/g, '\n'); const blk = rulesBlock(n); return blk ? n.replace(blk, '') : n; };
+const sameOutsideBlock = (baseText, headText) => outsideBlock(baseText) === outsideBlock(headText);
+
+// Phases whose tier the plan lowers or drops between two versions, as ["Phase 68: high-risk -> standard"]. A phase
+// the head no longer mentions at all (finished and removed) does not count; a new phase has no tier to lower.
+const RANK = { light: 0, standard: 1, 'high-risk': 2 };
+function phaseIds(text) {
+  const t = String(text || ''), ids = new Set();
+  for (const m of t.matchAll(/\bPhase (\d+[a-z]?)\b/g)) ids.add(m[1]);
+  for (const m of t.matchAll(/\*\*(\d+[a-z]?)\.\*\*/g)) ids.add(m[1]);
+  for (const m of t.matchAll(/\*\*([A-Za-z]\d+[a-z]?)\./g)) ids.add(m[1]);
+  for (const m of t.matchAll(/^#{1,6}\s+([A-Za-z]\d+[a-z]?)\./gm)) ids.add(m[1]);
+  return [...ids];
+}
+function loweredTiers(basePlan, headPlan) {
+  const out = [];
+  const headIds = phaseIds(headPlan);
+  for (const id of phaseIds(basePlan)) {
+    const before = phaseEntry(basePlan, id);
+    if (!before || !headIds.includes(id)) continue;
+    const after = phaseEntry(headPlan, id);
+    if (!after || RANK[after.tier] < RANK[before.tier]) out.push(`${phaseLabel(id)}: ${before.tier} -> ${after ? after.tier : 'no tier'}`);
+  }
+  return out;
+}
 
 // CI for one commit, from its check runs and combined status: pass, fail, pending, or none (no checks at all; with
 // workflows in the repo that means they have not started yet, so pending).
@@ -61,13 +104,16 @@ function ciState(checkRuns, statuses, hasWorkflows) {
 // The decision for the facts gathered by main (all plain data, so it is tested without git or GitHub).
 //   files: changed paths; codeFiles: those the reviewer reads as code; tier: light|standard|high-risk|null;
 //   review: clear|blocking|null; rulesChanged; ci: pass|fail|pending|none|null (null: no PR); draft; bump.
-function decide({ files, codeFiles, tier, review, reviewHighRisk, rulesChanged, ci, pr, bump, extraOwnerPaths = [] }) {
+//   tiersLowered: phases whose plan tier the branch lowers; agentsFile: in a bump only its shared block may change,
+//   which rulesChanged covers, so the file itself is not an owner path there.
+function decide({ files, codeFiles, tier, review, reviewHighRisk, rulesChanged, ci, pr, bump, extraOwnerPaths = [], tiersLowered = [], agentsFile = 'AGENTS.md' }) {
   const owner = [], fix = [], wait = [];
   if (tier === 'high-risk') owner.push('the work is high-risk');
   if (reviewHighRisk) owner.push('it was reviewed as high-risk');
-  const touched = ownerFiles(files, extraOwnerPaths);
+  const touched = ownerFiles(bump ? files.filter(f => f !== agentsFile) : files, extraOwnerPaths);
   if (touched.length) owner.push(`it changes files the owner reviews: ${touched.join(', ')}`);
   if (rulesChanged) owner.push('it changes the shared rules block');
+  if (tiersLowered.length) owner.push(`it lowers a phase's tier in the plan: ${tiersLowered.join(', ')}`);
   const needsReview = codeFiles.length > 0 && !bump;
   if (needsReview && review === 'blocking') fix.push('the review found something blocking');
   if (needsReview && !review) wait.push('no review is recorded for this commit');
@@ -89,13 +135,13 @@ function remote() {
   return m ? `${m[1]}/${m[2]}` : null;
 }
 
-// The tier: --tier, else --phase from the plan, else the dispatched run in this worktree (when it is the PR's branch),
-// else null (treated as standard: the owner paths and the review still catch risky changes).
-function tierOf(o, top, ownBranch) {
+// The tier: --tier, else --phase from the base branch's plan (a branch cannot lower its own tier), else the dispatched
+// run in this worktree (when it is the PR's branch), else null (treated as standard: the owner paths and the review
+// still catch risky changes).
+function tierOf(o, top, ownBranch, basePlan) {
   if (o.tier) return o.tier;
   if (o.phase) {
-    let plan = '';
-    try { plan = fs.readFileSync(path.join(top, config().planFile), 'utf8'); } catch { /* no plan */ }
+    const plan = basePlan || '';
     const entry = phaseEntry(plan, o.phase);
     if (!entry) throw new Error(`${phaseLabel(o.phase)} has no tier in ${config().planFile}; pass --tier.`);
     return entry.tier;
@@ -150,7 +196,9 @@ function main(argv) {
     const baseCfg = git('show', `${baseSha}:agent-workflow.json`);
     setConfig(baseCfg.status === 0 ? parseConfig(baseCfg.stdout, `${baseName}:agent-workflow.json`) : {});
     const cfg = config();
-    const files = git('diff', '--name-only', `${baseSha}...${head}`).stdout.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+    // --no-renames: a renamed file is listed under its old name too, so moving a workflow or a settings file away
+    // still shows the path the owner reviews.
+    const files = git('diff', '--name-only', '--no-renames', `${baseSha}...${head}`).stdout.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
     const { classifyFiles } = require('./review-diff');
     const { codeFiles } = classifyFiles(files);
     const show = ref => { const r = git('show', `${ref}:${cfg.agentsFile}`); return r.status === 0 ? r.stdout : ''; };
@@ -164,10 +212,15 @@ function main(argv) {
       const hasWorkflows = git('ls-tree', '--name-only', head, '.github/workflows/').stdout.trim() !== '';
       ci = ciState(runs, statuses, hasWorkflows);
     }
-    const tier = tierOf(o, root, !pr || pr.head.ref === branchNow);
-    const bump = isBump(pr ? pr.head.ref : branchNow, files, cfg.agentsFile);
+    const at = (ref, f) => { const r = git('show', `${ref}:${f}`); return r.status === 0 ? r.stdout : ''; };
+    const basePlan = at(baseSha, cfg.planFile);
+    const tier = tierOf(o, root, !pr || pr.head.ref === branchNow, basePlan);
+    const tiersLowered = files.includes(cfg.planFile) ? loweredTiers(basePlan, at(head, cfg.planFile)) : [];
+    const bump = isBump(pr ? pr.head.ref : branchNow, files, cfg.agentsFile) &&
+      (!files.includes('package.json') || pinOnly(at(baseSha, 'package.json'), at(head, 'package.json'))) &&
+      (!files.includes(cfg.agentsFile) || sameOutsideBlock(show(baseSha), show(head)));
     const result = decide({ files, codeFiles, tier, review, reviewHighRisk: !!(record && record.highRisk), rulesChanged, ci, pr: !!pr, bump,
-      extraOwnerPaths: cfg.ownerReviewPaths });
+      extraOwnerPaths: cfg.ownerReviewPaths, tiersLowered, agentsFile: cfg.agentsFile });
     let merged = null;
     if (o.merge && result.decision === 'merge') {
       if (pr.draft) {
@@ -195,4 +248,4 @@ function main(argv) {
 }
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
-module.exports = { OWNER_PATHS, BUMP_BRANCH, REVIEW_RECORD, EXIT, rulesBlock, ownerFiles, isBump, ciState, decide, main };
+module.exports = { OWNER_PATHS, BUMP_BRANCH, REVIEW_RECORD, EXIT, rulesBlock, ownerFiles, isBump, pinOnly, sameOutsideBlock, loweredTiers, ciState, decide, main };

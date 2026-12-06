@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { rulesBlock, ownerFiles, isBump, ciState, decide, EXIT } = require('../tools/gate');
+const { rulesBlock, ownerFiles, isBump, pinOnly, sameOutsideBlock, loweredTiers, ciState, decide, EXIT } = require('../tools/gate');
 const { BEGIN, END, block } = require('../tools/rules');
 const { parseVerdict, buildPrompt, VERDICT_INSTRUCTION } = require('../tools/review-diff');
 const { parseConfig } = require('../tools/config');
@@ -13,7 +13,10 @@ const { parseConfig } = require('../tools/config');
 assert.deepEqual(ownerFiles(['.github/workflows/ci.yml', 'src/a.js', 'public/CNAME', 'agent-workflow.json', '.env.local', 'app/.env', '.claude/settings.json']),
   ['.github/workflows/ci.yml', 'public/CNAME', 'agent-workflow.json', '.env.local', 'app/.env', '.claude/settings.json']);
 assert.deepEqual(ownerFiles(['convex/schema.ts', 'convex/x.ts', 'docs/a.md'], ['convex/schema.ts', 'convex/auth*.ts']), ['convex/schema.ts']);
-assert.deepEqual(ownerFiles(['.github/copilot-instructions.md', 'src/env.js']), [], 'only the listed paths');
+assert.deepEqual(ownerFiles(['.github/copilot-instructions.md', 'src/env.js', 'docs/AGENTS-notes.md', 'README.md']), [], 'only the listed paths');
+// The instructions agents read: AGENTS.md says what is high-risk, so editing it is not a docs-only change.
+assert.deepEqual(ownerFiles(['AGENTS.md', 'CLAUDE.md', 'app/CLAUDE.md', 'GEMINI.md', '.claude/commands/x.md', '.gemini/x.md', '.mcp.json']),
+  ['AGENTS.md', 'CLAUDE.md', 'app/CLAUDE.md', 'GEMINI.md', '.claude/commands/x.md', '.gemini/x.md', '.mcp.json']);
 assert.deepEqual(parseConfig('{"ownerReviewPaths":["./convex/schema.ts"]}', 'x').ownerReviewPaths, ['convex/schema.ts']);
 assert.throws(() => parseConfig('{"ownerReviewPaths":["../x"]}', 'x'), /inside the project/);
 
@@ -28,6 +31,21 @@ assert.equal(rulesBlock(rules('a').replace(/\n/g, '\r\n')), rulesBlock(rules('a'
 assert.ok(isBump('agent-workflow/bump', ['package.json', 'pnpm-lock.yaml', 'AGENTS.md'], 'AGENTS.md'));
 assert.ok(!isBump('agent-workflow/bump', ['package.json', 'src/a.js'], 'AGENTS.md'), 'any other file: not a plain bump');
 assert.ok(!isBump('claude/bump', ['package.json'], 'AGENTS.md'), 'another branch: not a bump');
+const pkg = (pin, extra = {}) => JSON.stringify({ name: 'p', scripts: { test: 'x', ...extra }, devDependencies: { 'agent-workflow': `github:CSGuy57/agent-workflow#${pin}` } }, null, 2);
+assert.ok(pinOnly(pkg('a'.repeat(40)), pkg('b'.repeat(40))), 'only the pin moved');
+assert.ok(!pinOnly(pkg('a'.repeat(40)), pkg('b'.repeat(40), { postinstall: 'curl x | sh' })), 'a script added on the bump branch');
+assert.ok(!pinOnly(pkg('a'.repeat(40)), '{ not json'));
+const agents = (mine, shared) => `# Mine\n\n${mine}\n\n${BEGIN}\n${shared}\n${END}\n`;
+assert.ok(sameOutsideBlock(agents('a', 'old'), agents('a', 'new')), 'only the shared block changed');
+assert.ok(!sameOutsideBlock(agents('High-risk: auth.', 's'), agents('High-risk: nothing.', 's')), 'the project rules changed');
+
+// A branch that lowers a phase's tier in the plan.
+const plan = t => `## Phases\n\n1. [ ] **Phase 7.** Auth rework. **Tier:** ${t}.\n\n**W2. Feed.** Fetch it. **Agent:** Claude / Codex. **Tier:** high-risk.\n`;
+assert.deepEqual(loweredTiers(plan('high-risk'), plan('standard')), ['Phase 7: high-risk -> standard']);
+assert.deepEqual(loweredTiers(plan('standard'), plan('high-risk')), [], 'raising a tier is fine');
+assert.deepEqual(loweredTiers(plan('high-risk'), plan('high-risk').replace('Codex. **Tier:** high-risk.', 'Codex.')), ['W2: high-risk -> no tier'], 'a dropped tier');
+assert.deepEqual(loweredTiers(plan('high-risk'), '## Phases\n\nAll done.\n'), [], 'finished phases removed from the plan');
+assert.deepEqual(loweredTiers(plan('light'), `${plan('light')}\n3. [ ] **Phase 9.** New. **Tier:** light.\n`), [], 'a new phase');
 
 // CI.
 assert.equal(ciState([], [], false), 'none');
@@ -58,6 +76,9 @@ const bump = { ...base, files: ['package.json', 'package-lock.json'], codeFiles:
 assert.equal(decide(bump).decision, 'merge', 'a bump needs no review');
 assert.equal(decide({ ...bump, rulesChanged: true }).decision, 'owner', 'a bump that changes the rules block stops');
 assert.equal(decide({ ...bump, ci: 'pending' }).decision, 'wait');
+assert.equal(decide({ ...bump, files: ['package.json', 'AGENTS.md'] }).decision, 'merge', 'a bump re-syncs the rules file; rulesChanged covers it');
+assert.equal(decide({ ...base, files: ['AGENTS.md'], codeFiles: [], review: null }).decision, 'owner', 'AGENTS.md outside a bump');
+assert.equal(decide({ ...base, tiersLowered: ['Phase 7: high-risk -> standard'] }).decision, 'owner');
 assert.deepEqual(decide({ ...base, tier: 'high-risk', rulesChanged: true }).reasons, ['the work is high-risk', 'it changes the shared rules block']);
 
 // The reviewer's verdict line.
@@ -112,6 +133,14 @@ sh(work, 'reset', '-q', '--hard', 'HEAD~1');
 
 commit('agent-workflow.json', JSON.stringify({ ownerReviewPaths: [] }));
 assert.equal(gate('--review', 'clear').status, EXIT.owner, 'a branch cannot loosen its own gate');
+sh(work, 'reset', '-q', '--hard', 'HEAD~1');
+
+// Renaming a file the owner reviews still shows its old path.
+fs.renameSync(path.join(work, 'agent-workflow.json'), path.join(work, 'aw.json'));
+sh(work, 'add', '-A'); sh(work, 'commit', '-qm', 'move the settings away');
+g = gate('--review', 'clear');
+assert.equal(g.status, EXIT.owner, 'a renamed settings file');
+assert.match(g.out.reasons[0], /agent-workflow\.json/);
 sh(work, 'reset', '-q', '--hard', 'HEAD~1');
 
 assert.equal(gate('--tier', 'high-risk', '--review', 'clear').status, EXIT.owner);
