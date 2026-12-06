@@ -153,10 +153,13 @@ assert.deepEqual(setupSteps(project({ 'requirements.txt': 'x\n' }), { windows: f
 
 const robot = project({ gradlew: '#!/bin/sh\n', 'build.gradle': 'plugins {}\n' });
 assert.equal(init(robot, '--ref', SHA).status, 0);
-assert.equal(JSON.parse(read(robot, 'package.json')).scripts.test, 'agent-workflow gradle test && agent-workflow rules check');
+assert.equal(JSON.parse(read(robot, 'package.json')).scripts.test, 'agent-workflow gradle build && agent-workflow rules check');
 assert.deepEqual(projectKinds(robot), ['gradle']);
 assert.deepEqual(setupSteps(robot, { windows: false }).map(s => s.words), [['./gradlew', '--no-daemon', 'assemble']]);
 assert.deepEqual(setupSteps(robot, { windows: true })[0].words[0], 'gradlew.bat');
+const withLib = project({ gradlew: '#!/bin/sh\n', '.gitmodules': '[submodule "lib"]\n\tpath = lib\n' });
+assert.deepEqual(setupSteps(withLib, { windows: false }).map(s => s.words), [['git', 'submodule', 'update', '--init', '--recursive'], ['./gradlew', '--no-daemon', 'assemble']], 'submodules first, then the build');
+assert.deepEqual(setupSteps(project({ 'package.json': '{}', '.gitmodules': '' })).map(s => s.what), ['git submodules'], 'any project with submodules');
 assert.deepEqual(gradleWords(robot, ['test'], true), ['gradlew.bat', 'test']);
 assert.deepEqual(gradleWords(project({ 'build.gradle': '' }), ['test'], false), ['gradle', 'test'], 'no wrapper: gradle on PATH');
 assert.equal(testScript(project({})), 'agent-workflow rules check', 'any other project: the drift check');

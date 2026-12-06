@@ -4,6 +4,8 @@
 //           project installed (editable) plus its development extras.
 //   gradle  gradlew, build.gradle or build.gradle.kts at the root (WPILib robot code): the wrapper assembles the
 //           project, which downloads its dependencies, without running the tests.
+// Any project with git submodules (.gitmodules, such as a robot's shared lib at lib/) first checks them out: a new
+// worktree starts with them empty, and the build stops without them.
 // A folder can be both (rare); each setup runs. Node projects need nothing more than their package manager (tools/pm.js).
 const fs = require('node:fs');
 const path = require('node:path');
@@ -46,6 +48,7 @@ function pythonExtras(text) {
 function setupSteps(dir, { extras = [], windows = process.platform === 'win32' } = {}) {
   const steps = [];
   const kinds = projectKinds(dir);
+  if (has(dir, '.gitmodules')) steps.push({ what: 'git submodules', words: ['git', 'submodule', 'update', '--init', '--recursive'] });
   if (kinds.includes('python')) {
     const py = path.join(VENV, windows ? 'Scripts' : 'bin', windows ? 'python.exe' : 'python');
     steps.push({ what: 'Python virtual environment', words: [windows ? 'python' : 'python3', '-m', 'venv', VENV] });
@@ -75,6 +78,7 @@ function withVenv(env, dir, windows = process.platform === 'win32') {
 }
 
 // The "test" script init writes into a new dev-only package.json: the project's own tests, then the drift check.
+// Gradle: `build` (compile, any Spotless check and the unit tests), which is what WPILib robot CI runs.
 function testScript(dir) {
   const kinds = projectKinds(dir);
   const parts = [];
@@ -83,7 +87,7 @@ function testScript(dir) {
     if (/\bruff\b/.test(pyproject)) parts.push('python -m ruff check .');
     parts.push('python -m pytest -q');
   }
-  if (kinds.includes('gradle')) parts.push('agent-workflow gradle test');
+  if (kinds.includes('gradle')) parts.push('agent-workflow gradle build');
   parts.push('agent-workflow rules check');
   return parts.join(' && ');
 }
