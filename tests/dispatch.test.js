@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { AGY_SETTINGS, PROMPT, MODELS, MODEL_FLAG, LIMITS, GIT_QUIET, AGENT_COMMITS, pickModel, checkInputs, buildBrief, workMessage, agentCommand, launcherScript,
+const { AGY_SETTINGS, KIND_TOOLS, PROMPT, MODELS, MODEL_FLAG, LIMITS, GIT_QUIET, AGENT_COMMITS, pickModel, checkInputs, buildBrief, workMessage, agentCommand, launcherScript,
   runState, clearStaleLock, startWatch, quote, ROLES, ACCOUNTS, phaseRole, proposeRun, describeRun, takeoverNotes, checkAccount, runEnv,
   usageRecord } = require('../tools/dispatch');
 const { phaseEntry, phaseLabel } = require('../tools/plan');
@@ -259,6 +259,15 @@ assert.doesNotMatch(pnpmBrief, /(?<!p)npm test/);
 assert.match(buildBrief({ ...good, branch: 'b', pr: 1, pm: 'yarn' }), /`yarn test` after each task/);
 assert.match(brief, /`npm test` after each task/, 'npm stays the default');
 assert.ok(!claude.includes('--max-budget-usd'), 'no cap unless given');
+{ // A Python or Gradle project's own test tools, on top of the defaults; nothing for a Node project.
+  const toolsOf = kinds => agentCommand({ agent: 'claude', kinds })[agentCommand({ agent: 'claude', kinds }).indexOf('--allowedTools') + 1].split(',');
+  assert.ok(toolsOf(['python']).includes('Bash(python -m pytest:*)') && toolsOf(['python']).includes('Bash(python -m ruff check:*)'));
+  assert.ok(toolsOf(['gradle']).includes('Bash(./gradlew test)') && !toolsOf(['gradle']).some(t => /gradlew:\*|gradlew [\w]+:\*/.test(t)), 'named tasks, no arguments');
+  assert.deepEqual(toolsOf([]), toolsOf(undefined));
+  assert.ok(!toolsOf([]).some(t => /python|gradlew/.test(t)), 'a Node project gets none');
+  const { parseConfig } = require('../tools/config');
+  for (const t of Object.values(KIND_TOOLS).flat()) assert.deepEqual(parseConfig(JSON.stringify({ claudeTools: [t] }), 'cfg').claudeTools, [t], `the config would accept ${t} too`);
+}
 const capped = agentCommand({ agent: 'claude', usd: 8 });
 assert.equal(capped[capped.indexOf('--max-budget-usd') + 1], '8');
 assert.ok(!agentCommand({ agent: 'codex', model: 'm', usd: 8 }).includes('--max-budget-usd'));

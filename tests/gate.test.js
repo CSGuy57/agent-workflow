@@ -117,3 +117,7 @@ sh(work, 'reset', '-q', '--hard', 'HEAD~1');
 assert.equal(gate('--tier', 'high-risk', '--review', 'clear').status, EXIT.owner);
 assert.equal(gate('--tier', 'nope').status, 2);
 console.log('gate tests: passed');
+
+// The Gradle wrapper runs on every build: a change to it stops for the owner.
+assert.deepEqual(ownerFiles(['gradle/wrapper/gradle-wrapper.jar', 'gradle/wrapper/gradle-wrapper.properties', 'gradlew', 'gradlew.bat', 'build.gradle', 'src/main/java/Robot.java']),
+  ['gradle/wrapper/gradle-wrapper.jar', 'gradle/wrapper/gradle-wrapper.properties', 'gradlew', 'gradlew.bat']);

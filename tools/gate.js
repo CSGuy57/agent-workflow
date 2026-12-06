@@ -22,11 +22,11 @@ const { BEGIN, END } = require('./rules');
 const { phaseEntry, phaseLabel, TIERS } = require('./plan');
 
 // Paths every project's owner reviews, whatever the tier: CI and deploys, releases, secrets, and the settings that
-// decide what agents may do (this gate's own config included).
+// decide what agents may do (this gate's own config included), and the Gradle wrapper, which every build runs.
 const OWNER_PATHS = [
   '.github/workflows/', '.github/actions/', '.github/CODEOWNERS', 'CODEOWNERS', '.github/dependabot.yml', '**/CNAME',
   'agent-workflow.json', '.claude/settings.json', '.claude/settings.local.json', '.codex/', '.gemini/settings.json',
-  '**/.env', '**/.env.*', '.npmrc', '**/*.pem'
+  '**/.env', '**/.env.*', '.npmrc', '**/*.pem', 'gradle/wrapper/', 'gradlew', 'gradlew.bat'
 ];
 const BUMP_BRANCH = 'agent-workflow/bump';
 const LOCKFILES = /^(?:package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?)$/;
