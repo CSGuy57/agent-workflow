@@ -88,6 +88,7 @@ const CLAUDE_TOOLS = ['Edit(./**)', 'Write(./**)', 'Read', 'Glob', 'Grep', 'Bash
 // The project adds its own named scripts in agent-workflow.json (`claudeTools`), never a bare `node` or `npm run`.
 // A Python or Gradle project (tools/project.js) also lets it run its test and lint tools directly: pytest and ruff
 // through the worktree's own python (its .venv is first on PATH), and named Gradle wrapper tasks with no arguments.
+// No new power: it can already edit and run the project's tests (tools/config.js, SAFE_TOOL).
 const KIND_TOOLS = {
   python: ['Bash(python -m pytest)', 'Bash(python -m pytest:*)', 'Bash(python -m ruff check:*)', 'Bash(python -m ruff format:*)'],
   gradle: ['Bash(./gradlew build)', 'Bash(./gradlew test)', 'Bash(./gradlew check)', 'Bash(./gradlew spotlessApply)']

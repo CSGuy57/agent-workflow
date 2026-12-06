@@ -49,7 +49,7 @@ for (const p of ['/etc/x', '../x', 'a/../../x', 'C:\\x', '']) assert.throws(pars
 assert.throws(parse('{ "sopDocs": ["../x.md"] }'), /relative path/);
 assert.deepEqual(parseConfig('{ "generatedPaths": ["./dist-assets\\\\bundle.js"] }', 'cfg').generatedPaths, ['dist-assets/bundle.js'], 'entries are normalised like changed paths');
 for (const t of ['Bash', 'Bash(*)', 'Bash(node:*)', 'Bash(npm run)', 'Bash(npm run x; rm -rf ~)', 'Bash(npm run `x`)', 'Bash(npm run $X)', 'Bash(npm run a,b)', 'Bash(npm run "x")', 'Bash(node a.js %PATH%)', 'Read',
-  'Bash(python:*)', 'Bash(python -m pip:*)', 'Bash(python -m pytest x; rm -rf ~)', 'Bash(./gradlew:*)', 'Bash(./gradlew test --init-script x)', 'Bash(./gradlew test:*)', 'Bash(gradle test)'])
+  'Bash(python:*)', 'Bash(python -m pip:*)', 'Bash(python -m pytest x; rm -rf ~)', 'Bash(./gradlew:*)', 'Bash(./gradlew test --init-script x)', 'Bash(./gradlew test:*)', 'Bash(gradle test)', 'Bash(./gradlew --scan)', 'Bash(./gradlew -q)'])
   assert.throws(parse(JSON.stringify({ claudeTools: [t] })), /claudeTools entry/, `rejects ${t}`);
 // pnpm and yarn: their run form, or the shorthand for a script exactly; never one of their own commands.
 for (const t of ['Bash(pnpm exec)', 'Bash(pnpm dlx:*)', 'Bash(pnpm typecheck:*)', 'Bash(pnpm install)', 'Bash(yarn add)', 'Bash(pnpm publish)',

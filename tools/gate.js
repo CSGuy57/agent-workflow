@@ -26,7 +26,7 @@ const { phaseEntry, phaseLabel, TIERS } = require('./plan');
 const OWNER_PATHS = [
   '.github/workflows/', '.github/actions/', '.github/CODEOWNERS', 'CODEOWNERS', '.github/dependabot.yml', '**/CNAME',
   'agent-workflow.json', '.claude/settings.json', '.claude/settings.local.json', '.codex/', '.gemini/settings.json',
-  '**/.env', '**/.env.*', '.npmrc', '**/*.pem', 'gradle/wrapper/', 'gradlew', 'gradlew.bat'
+  '**/.env', '**/.env.*', '.npmrc', '**/*.pem', '**/gradle/wrapper/**', '**/gradlew', '**/gradlew.bat'
 ];
 const BUMP_BRANCH = 'agent-workflow/bump';
 const LOCKFILES = /^(?:package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?)$/;

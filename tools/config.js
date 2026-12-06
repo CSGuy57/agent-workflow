@@ -23,8 +23,11 @@ const DEFAULTS = {
 // A named script only, never a bare node / npm run: `<pm> run <script>` (npm, pnpm, yarn, bun), `node <file>.js`, or the
 // pnpm / yarn shorthand `<pm> <script>` exactly (no `:*`, so no arguments), never one of their own commands.
 // Python and Gradle projects may also name pytest or ruff through the project's python (`python -m pytest`, with `:*`
-// for arguments), or one Gradle wrapper task with no arguments (`./gradlew test`; an argument could load an init script).
-const SAFE_TOOL = /^Bash\((?:(?:npm|pnpm|yarn|bun) run [\w:-]+(?::\*)?|node [\w./-]+\.js|(pnpm|yarn) ([\w:-]+)|python -m (?:pytest|ruff check|ruff format)(?::\*)?|\.\/gradlew [\w:-]+)\)$/;
+// for arguments), or one Gradle wrapper task with no arguments or options (`./gradlew test`; `--scan` would upload the
+// build, `--init-script` load one). pytest's and ruff's arguments can reach outside the worktree (-p, --basetemp,
+// --fix on another path), which grants nothing new: the agent can already edit the tests and conftest.py that
+// `<pm> test` runs.
+const SAFE_TOOL = /^Bash\((?:(?:npm|pnpm|yarn|bun) run [\w:-]+(?::\*)?|node [\w./-]+\.js|(pnpm|yarn) ([\w:-]+)|python -m (?:pytest|ruff check|ruff format)(?::\*)?|\.\/gradlew [A-Za-z:][\w:-]*)\)$/;
 const PM_BUILTINS = new Set(('add audit bin cache config create dedupe deploy dlx doctor env exec fetch global i import info init install ' +
   'install-test it link licenses list ls node npm outdated pack patch patch-commit plugin prune publish rebuild remove rm root run ' +
   'self-update server set setup store unlink un uninstall up update upgrade version why workspace workspaces x').split(' '));
