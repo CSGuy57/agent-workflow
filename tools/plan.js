@@ -1,7 +1,7 @@
 // A phase's entry in the project's plan file, in any of the formats the projects use:
 //   1. a phase-list entry:  "3. [ ] **Phase 73.** Split one donation. **Tier:** high-risk." (or "**73.** … **Tier:**"),
 //      or a lettered phase with its title in the bold: "**W1. Scaffold.** … **Agent:** Claude / Codex. **Tier:** standard."
-//      The Tier may sit on the entry's first line or on a line of the same paragraph.
+//      A lettered entry starts its line and may put its Tier on a later line of the same paragraph.
 //   2. a heading whose section has a Tier line:  "## Phase 13 — chargers" (or "## W5b. Sponsor feed") … "**Tier:** standard"
 //   3. a table row naming the phase:  "| 2 | Phase 13: chargers | Sonnet | … |", with a cell that is a tier
 //      (light, standard, high-risk) or the Claude model the step runs on (Haiku light, Sonnet standard, Opus high-risk).
@@ -32,17 +32,24 @@ function phaseEntry(planText, phase) {
   const lines = String(planText || '').split(/\r?\n/);
   const entry = (tier, text) => ({ tier, text, agents: agentsOf(text) });
 
-  // 1. The phase list. An unrecognised tier word counts as standard, as before. A lettered phase may carry its title
-  // inside the bold ("**W1. Scaffold.**"); a numbered one may not, so "**Phase 80 steps 4-5.**" is not Phase 80.
-  const listed = new RegExp(lettered ? `\\*\\*(?:Phase )?${p}\\.(?:\\s[^*]*)?\\*\\*` : `\\*\\*(?:Phase )?${p}\\.\\*\\*`, lettered ? 'i' : '');
-  for (let i = 0; i < lines.length; i++) {
-    if (!listed.test(lines[i])) continue;
-    if (/\*\*Tier:\*\*/.test(lines[i])) return entry((tierWord(lines[i]) || 'standard').toLowerCase(), lines[i]);
-    // The rest of its paragraph: up to a blank line, a heading or the next entry.
-    const para = [lines[i]];
-    for (let j = i + 1; j < lines.length && lines[j].trim() && !/^#{1,6}\s/.test(lines[j]) && !/^\s*(?:\d+\.\s+(?:\[.\]\s+)?)?\*\*(?:Phase )?[A-Za-z]?\d+[a-z]?\./.test(lines[j]); j++) para.push(lines[j]);
-    const text = para.join('\n');
-    if (/\*\*Tier:\*\*/.test(text)) return entry((tierWord(text) || 'standard').toLowerCase(), text);
+  // 1. The phase list. An unrecognised tier word counts as standard, as before. A numbered phase's Tier is on its line.
+  const listed = new RegExp(`\\*\\*(?:Phase )?${p}\\.\\*\\*`);
+  if (!lettered) {
+    const line = lines.find(l => listed.test(l) && /\*\*Tier:\*\*/.test(l));
+    if (line) return entry((tierWord(line) || 'standard').toLowerCase(), line);
+  } else {
+    // A lettered phase starts its line (after any list marker) with its bold name, title allowed inside the bold
+    // ("**W1. Scaffold.**"); its Tier may be on a later line of the same paragraph, which ends at a blank line, a
+    // heading, a list item or another bold phase name.
+    const start = new RegExp(`^\\s*(?:(?:[-*+]|\\d+\\.)\\s+(?:\\[.\\]\\s+)?)?\\*\\*(?:Phase )?${p}\\.(?:\\s[^*]*)?\\*\\*`, 'i');
+    const stop = l => !l.trim() || /^#{1,6}\s/.test(l) || /^\s*(?:[-*+]|\d+\.)\s/.test(l) || /\*\*(?:Phase )?(?:\d+[a-z]?|[A-Za-z]\d+[a-z]?)\.(?:\s[^*]*)?\*\*/i.test(l);
+    for (let i = 0; i < lines.length; i++) {
+      if (!start.test(lines[i])) continue;
+      const para = [lines[i]];
+      for (let j = i + 1; j < lines.length && !stop(lines[j]); j++) para.push(lines[j]);
+      const text = para.join('\n');
+      if (/\*\*Tier:\*\*/.test(text)) return entry((tierWord(text) || 'standard').toLowerCase(), text);
+    }
   }
 
   // 2. A heading for the phase ("## Phase 13", "### Phase 13 —", "## Phase 13: …", "## W5b. …"), with a Tier line in its section.

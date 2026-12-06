@@ -84,6 +84,13 @@ assert.equal(phaseEntry(LETTER_PLAN, 'W5b').agents, null);
 assert.deepEqual(phaseEntry(PLAN, '61').agents, { primary: 'antigravity', fallback: 'claude' }, 'the sponsors list format too');
 assert.deepEqual(phaseRole('## W2. Export\n**Tier:** standard', 'W2'), { kind: 'mechanical', tier: 'standard' }, 'a lettered heading');
 assert.deepEqual(phaseRole('| 1 | W3: pages | Sonnet |', 'W3'), { kind: 'mechanical', tier: 'standard' }, 'a lettered table row');
+// The paragraph never reaches into the next entry (review of #10).
+assert.equal(phaseEntry('- [ ] **Phase 70.** a\n- [ ] **Phase 71.** b **Tier:** high-risk.', '70'), null, 'a numbered entry\'s Tier is on its own line');
+assert.equal(phaseEntry('5. [ ] **Phase 80.** Docs.\n**Alongside the list:** **Phase 78.** x **Tier:** high-risk.\n\n| 1 | Phase 80 | Haiku |', '80').tier, 'light', 'the next line\'s entry is not Phase 80\'s; the table still counts');
+assert.equal(phaseEntry('* **W1. a**\n* **W2. b** **Tier:** high-risk.', 'W1'), null, 'a bullet starts the next entry');
+assert.equal(phaseEntry('**W1. a**\n**W2. b** **Tier:** high-risk.', 'W1'), null, 'another bold phase starts the next entry');
+assert.equal(phaseEntry('**W2. b.** See **W1. Scaffold.** **Tier:** high-risk.\n\n**W1. Scaffold.** **Tier:** light.', 'W1').tier, 'light', 'a mention inside another entry is not W1\'s entry');
+assert.equal(phaseEntry('- [ ] **W4. CMS.** Pages CMS.\n  **Agent:** Codex. **Tier:** standard.', 'W4').tier, 'standard', 'a list item\'s continuation line');
 assert.equal(phaseLabel('68'), 'Phase 68'); assert.equal(phaseLabel('W1'), 'W1');
 assert.match(buildBrief({ agent: 'codex', phase: 'W1', tier: 'standard', branch: 'codex/phasew1', pr: 1 }), /^# Dispatched task: W1 \(codex[\s\S]*only the \*\*W1\*\* section/);
 assert.match(workMessage({ agent: 'codex', phase: 'W1', started: 'x' }, '**Done:** W1: scaffold the site.'), /^W1: scaffold the site\n/);
