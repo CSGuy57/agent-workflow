@@ -531,7 +531,7 @@ async function main(argv = process.argv.slice(2)) {
     console.error('Note: working tree has uncommitted changes; reviewing committed diff ' + `${base}...HEAD.`);
   }
 
-  const filesRes = runGit(['diff', '--name-only', `${base}...HEAD`], repoRoot);
+  const filesRes = runGit(['diff', '--name-only', '--no-renames', `${base}...HEAD`], repoRoot);
   if (filesRes.status !== 0) {
     console.error(`git diff failed against "${base}": ${(filesRes.stderr || '').trim()}`);
     return 1;
