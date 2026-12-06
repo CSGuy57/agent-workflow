@@ -35,6 +35,10 @@ const pkg = (pin, extra = {}) => JSON.stringify({ name: 'p', scripts: { test: 'x
 assert.ok(pinOnly(pkg('a'.repeat(40)), pkg('b'.repeat(40))), 'only the pin moved');
 assert.ok(!pinOnly(pkg('a'.repeat(40)), pkg('b'.repeat(40), { postinstall: 'curl x | sh' })), 'a script added on the bump branch');
 assert.ok(!pinOnly(pkg('a'.repeat(40)), '{ not json'));
+const other = JSON.stringify({ name: 'p', scripts: { test: 'x' }, devDependencies: { 'agent-workflow': 'github:someone-else/agent-workflow#' + 'b'.repeat(40) } }, null, 2);
+assert.ok(!pinOnly(pkg('a'.repeat(40)), other), 'the pin pointed at another repo');
+assert.ok(!pinOnly(pkg('a'.repeat(40)), pkg('main')), 'the pin moved to a branch');
+assert.ok(!pinOnly(pkg('a'.repeat(40)), JSON.stringify({ name: 'p', scripts: { test: 'x' }, dependencies: { 'agent-workflow': 'github:CSGuy57/agent-workflow#' + 'b'.repeat(40) } })), 'moved to another section');
 const agents = (mine, shared) => `# Mine\n\n${mine}\n\n${BEGIN}\n${shared}\n${END}\n`;
 assert.ok(sameOutsideBlock(agents('a', 'old'), agents('a', 'new')), 'only the shared block changed');
 assert.ok(!sameOutsideBlock(agents('High-risk: auth.', 's'), agents('High-risk: nothing.', 's')), 'the project rules changed');

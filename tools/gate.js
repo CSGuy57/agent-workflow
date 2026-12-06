@@ -51,16 +51,21 @@ const ownerFiles = (files, extra = []) => files.filter(f => matchesAny([...OWNER
 const isBump = (branch, files, agentsFile) => branch === BUMP_BRANCH && files.length > 0 &&
   files.every(f => f === 'package.json' || LOCKFILES.test(f) || f === agentsFile);
 
-// package.json's two versions differ in nothing but the agent-workflow dependency.
+// package.json's two versions differ in nothing but the agent-workflow pin's commit: the same source (repo and
+// section), moved to another full SHA. A pin pointed at another repo or a branch is not a bump.
+const PIN_SPEC = /^(.*agent-workflow(?:\.git)?#)([0-9a-f]{40})$/i;
 function pinOnly(baseText, headText) {
-  const strip = t => {
-    let pkg;
-    try { pkg = JSON.parse(String(t || '').replace(/^\uFEFF/, '')); } catch { return undefined; }
-    for (const s of ['dependencies', 'devDependencies', 'optionalDependencies']) if (pkg && pkg[s]) delete pkg[s]['agent-workflow'];
-    return pkg;
-  };
-  const a = strip(baseText), b = strip(headText);
-  return a !== undefined && b !== undefined && isDeepStrictEqual(a, b);
+  const parse = t => { try { return JSON.parse(String(t || '').replace(/^\uFEFF/, '')); } catch { return undefined; } };
+  const a = parse(baseText), b = parse(headText);
+  if (!a || !b) return false;
+  for (const s of ['dependencies', 'devDependencies', 'optionalDependencies']) {
+    const was = a[s] && a[s]['agent-workflow'], now = b[s] && b[s]['agent-workflow'];
+    if (was === now) continue;
+    const m1 = PIN_SPEC.exec(String(was || '')), m2 = PIN_SPEC.exec(String(now || ''));
+    if (!m1 || !m2 || m1[1] !== m2[1]) return false;
+    delete a[s]['agent-workflow']; delete b[s]['agent-workflow'];
+  }
+  return isDeepStrictEqual(a, b);
 }
 
 // The rules file's two versions differ only inside the shared rules block.
