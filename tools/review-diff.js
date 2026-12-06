@@ -19,6 +19,7 @@ const CLAUDE_REVIEW_USD = { routine: 3, 'high-risk': 5 };   // Dan, 2026-12-05: 
 const REVIEW_TIMEOUT_MS = 10 * 60 * 1000;
 
 const { config, setConfig, parseConfig, matchesAny } = require('./config');
+const project = require('./project');
 const MAX_DIFF_BYTES = 180000;
 const DEFAULT_MONTHLY_CREDITS = 1500;
 const EFFORT_CREDIT_BUFFER = { lite: 35, balanced: 180 };
@@ -30,6 +31,7 @@ function isGeneratedPath(filePath) {
   if (!p) return false;
   if (p === 'agent-workflow.json') return false;   // the review rules are always reviewed
   if (matchesAny(config().generatedPaths, p)) return true;
+  if (matchesAny(project.GENERATED, p)) return true;   // Python and Gradle build output and caches
   if (/(?:^|\/)(?:dist|build)\//.test(p)) return true;
   if (/(?:^|\/)(?:package-lock\.json|pnpm-lock\.yaml|bun\.lockb?|npm-shrinkwrap\.json)$/.test(p)) return true;   // lockfiles of every package manager, even when generatedPaths replaces the default list
   return /\.(?:lock|min\.js|min\.css|map|svg)$/i.test(p);

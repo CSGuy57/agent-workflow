@@ -18,7 +18,7 @@ const MIN_PRS = 3;           // fewest merged PRs of one agent at one tier befor
 const CACHE = 'pr-outcomes.json';
 
 // "Phase 68 …", or a dispatched lettered phase's title, which starts with its name ("W1 (codex)").
-const phaseOf = title => { const m = /\bPhase (\d+[a-z]?)\b/i.exec(title || '') || /^([A-Za-z]\d+[a-z]?)\b/.exec(title || ''); return m ? m[1] : null; };
+const phaseOf = title => { const m = /\bPhase (\d+[a-z]?)\b/i.exec(title || '') || /^([A-Za-z]\d+[a-z]?) \((?:codex|claude|antigravity)\b/.exec(title || ''); return m ? m[1] : null; };
 
 // The tier the plan gives a phase, in any format tools/plan.js reads (a phase-list line with **Tier:**, a Tier line
 // under its heading, or a run-order table row), or 'unknown'.

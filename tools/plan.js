@@ -17,7 +17,7 @@ const esc = s => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const tierWord = text => (/\*{0,2}Tier:\*{0,2}\s*\**\s*(light|standard|high-risk)\b/i.exec(text) || [])[1];
 // "**Agent:** Antigravity (owns PR #13) / Claude." → { primary: 'antigravity', fallback: 'claude' }.
 function agentsOf(text) {
-  const m = /\*\*Agent:\*\*\s*([^\n]*?)(?:\.\s|\.$|\*\*|$)/i.exec(text);
+  const m = /\*\*Agent:\*\*[ \t]*([^\n]*?)(?:\.\s|\.$|\*\*|$)/im.exec(text);
   if (!m) return null;
   const [primary, fallback] = m[1].split('/').map(s => (/[A-Za-z][\w-]*/.exec(s) || [''])[0].toLowerCase());
   return primary ? { primary, fallback: fallback || null } : null;
@@ -62,7 +62,9 @@ function phaseEntry(planText, phase) {
       if (next && next[1].length <= h[1].length) break;
       const t = tierWord(lines[j]);
       if (t) {
-        const section = lines.slice(i, j + 1).join('\n');
+        let end = j + 1;   // the Agent line may sit anywhere in the section
+        while (end < lines.length && !((/^(#{1,6})\s/.exec(lines[end]) || [, '#######'])[1].length <= h[1].length)) end++;
+        const section = lines.slice(i, end).join('\n');
         return { tier: t.toLowerCase(), text: `${lines[i]}\n${lines[j]}`, agents: agentsOf(section) };
       }
     }
