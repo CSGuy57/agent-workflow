@@ -52,20 +52,36 @@ const isBump = (branch, files, agentsFile) => branch === BUMP_BRANCH && files.le
   files.every(f => f === 'package.json' || LOCKFILES.test(f) || f === agentsFile);
 
 // package.json's two versions differ in nothing but the agent-workflow pin's commit: the same source (repo and
-// section), moved to another full SHA. A pin pointed at another repo or a branch is not a bump.
-const PIN_SPEC = /^(.*agent-workflow(?:\.git)?#)([0-9a-f]{40})$/i;
-function pinOnly(baseText, headText) {
+// section), moved to another full SHA. Returns { repo, from, to } (repo: "owner/agent-workflow") or null. A pin pointed
+// at another repo or a branch, or any other change, is not a bump.
+const PIN_SPEC = /^(.*?([\w.-]+\/agent-workflow)(?:\.git)?#)([0-9a-f]{40})$/i;
+function pinChange(baseText, headText) {
   const parse = t => { try { return JSON.parse(String(t || '').replace(/^\uFEFF/, '')); } catch { return undefined; } };
   const a = parse(baseText), b = parse(headText);
-  if (!a || !b) return false;
+  if (!a || !b) return null;
+  let change = null;
   for (const s of ['dependencies', 'devDependencies', 'optionalDependencies']) {
     const was = a[s] && a[s]['agent-workflow'], now = b[s] && b[s]['agent-workflow'];
     if (was === now) continue;
     const m1 = PIN_SPEC.exec(String(was || '')), m2 = PIN_SPEC.exec(String(now || ''));
-    if (!m1 || !m2 || m1[1] !== m2[1]) return false;
+    if (!m1 || !m2 || m1[1] !== m2[1] || change) return null;
+    change = { repo: m1[2].toLowerCase(), from: m1[3].toLowerCase(), to: m2[3].toLowerCase() };
     delete a[s]['agent-workflow']; delete b[s]['agent-workflow'];
   }
-  return isDeepStrictEqual(a, b);
+  return change && isDeepStrictEqual(a, b) ? change : null;
+}
+const pinOnly = (baseText, headText) => !!pinChange(baseText, headText);
+
+// A lockfile diff (git diff text) that changes only the agent-workflow entry: every added or removed line names the
+// pin's repo and its old or new commit (a package's own "version" line may change with it). Anything else, such as
+// another package's resolved URL or integrity hash, is not part of a bump.
+function lockOnlyPin(diffText, change) {
+  if (!change || /^Binary files /m.test(String(diffText || ''))) return false;   // bun.lockb: nothing to check, so not a bump
+  const lines = String(diffText || '').split(/\r?\n/).filter(l => /^[+-]/.test(l) && !/^(\+\+\+|---)( |$)/.test(l));
+  return lines.every(l => {
+    const t = l.toLowerCase();
+    return (t.includes(change.repo) && (t.includes(change.from) || t.includes(change.to))) || /^[+-]\s*"version": "[\w.+-]+",?$/.test(l);
+  });
 }
 
 // The rules file's two versions differ only inside the shared rules block.
@@ -81,10 +97,16 @@ function phaseIds(text) {
   for (const m of t.matchAll(/\*\*(\d+[a-z]?)\.\*\*/g)) ids.add(m[1]);
   for (const m of t.matchAll(/\*\*([A-Za-z]\d+[a-z]?)\./g)) ids.add(m[1]);
   for (const m of t.matchAll(/^#{1,6}\s+([A-Za-z]\d+[a-z]?)\./gm)) ids.add(m[1]);
-  return [...ids];
+  for (const m of t.matchAll(/^\s*\|[^\n]*?\b([A-Za-z]\d+[a-z]?)\b/gm)) if (!/^v\d/i.test(m[1])) ids.add(m[1]);
+  return [...new Set([...ids].map(id => /^\d/.test(id) ? id : id.toUpperCase()))];
 }
 function loweredTiers(basePlan, headPlan) {
   const out = [];
+  if (!String(headPlan || '').trim()) {
+    // The plan file was deleted or moved: its tiers would vanish with it.
+    if (phaseIds(basePlan).some(id => phaseEntry(basePlan, id))) out.push('the plan file was removed or moved');
+    return out;
+  }
   const headIds = phaseIds(headPlan);
   for (const id of phaseIds(basePlan)) {
     const before = phaseEntry(basePlan, id);
@@ -221,8 +243,11 @@ function main(argv) {
     const basePlan = at(baseSha, cfg.planFile);
     const tier = tierOf(o, root, !pr || pr.head.ref === branchNow, basePlan);
     const tiersLowered = files.includes(cfg.planFile) ? loweredTiers(basePlan, at(head, cfg.planFile)) : [];
-    const bump = isBump(pr ? pr.head.ref : branchNow, files, cfg.agentsFile) &&
-      (!files.includes('package.json') || pinOnly(at(baseSha, 'package.json'), at(head, 'package.json'))) &&
+    // A bump moves the pin (package.json, nothing else there), its lockfile entry (nothing else there) and the
+    // rules file's shared block (nothing outside it).
+    const change = files.includes('package.json') ? pinChange(at(baseSha, 'package.json'), at(head, 'package.json')) : null;
+    const bump = isBump(pr ? pr.head.ref : branchNow, files, cfg.agentsFile) && !!change &&
+      files.filter(f => LOCKFILES.test(f)).every(f => lockOnlyPin(git('diff', '--no-renames', `${baseSha}...${head}`, '--', f).stdout, change)) &&
       (!files.includes(cfg.agentsFile) || sameOutsideBlock(show(baseSha), show(head)));
     const result = decide({ files, codeFiles, tier, review, reviewHighRisk: !!(record && record.highRisk), rulesChanged, ci, pr: !!pr, bump,
       extraOwnerPaths: cfg.ownerReviewPaths, tiersLowered, agentsFile: cfg.agentsFile });
@@ -253,4 +278,4 @@ function main(argv) {
 }
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
-module.exports = { OWNER_PATHS, BUMP_BRANCH, REVIEW_RECORD, EXIT, rulesBlock, ownerFiles, isBump, pinOnly, sameOutsideBlock, loweredTiers, ciState, decide, main };
+module.exports = { OWNER_PATHS, BUMP_BRANCH, REVIEW_RECORD, EXIT, rulesBlock, ownerFiles, isBump, pinOnly, pinChange, lockOnlyPin, sameOutsideBlock, loweredTiers, ciState, decide, main };

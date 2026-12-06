@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { rulesBlock, ownerFiles, isBump, pinOnly, sameOutsideBlock, loweredTiers, ciState, decide, EXIT } = require('../tools/gate');
+const { rulesBlock, ownerFiles, isBump, pinOnly, pinChange, lockOnlyPin, sameOutsideBlock, loweredTiers, ciState, decide, EXIT } = require('../tools/gate');
 const { BEGIN, END, block } = require('../tools/rules');
 const { parseVerdict, buildPrompt, VERDICT_INSTRUCTION } = require('../tools/review-diff');
 const { parseConfig } = require('../tools/config');
@@ -39,6 +39,18 @@ const other = JSON.stringify({ name: 'p', scripts: { test: 'x' }, devDependencie
 assert.ok(!pinOnly(pkg('a'.repeat(40)), other), 'the pin pointed at another repo');
 assert.ok(!pinOnly(pkg('a'.repeat(40)), pkg('main')), 'the pin moved to a branch');
 assert.ok(!pinOnly(pkg('a'.repeat(40)), JSON.stringify({ name: 'p', scripts: { test: 'x' }, dependencies: { 'agent-workflow': 'github:CSGuy57/agent-workflow#' + 'b'.repeat(40) } })), 'moved to another section');
+// The lockfile may change only in the agent-workflow entry (real diffs from bump PRs).
+const OLD = 'fdbcd4603e493a439b05db4262bef971e7b75875', NEW = '11c980ed16be3852bcd2c15934d8644b2aef18c4';
+const change = pinChange(pkg(OLD).replace('CSGuy57', 'CSGuy57'), pkg(NEW));
+assert.deepEqual(change, { repo: 'csguy57/agent-workflow', from: OLD, to: NEW });
+const npmLock = `--- a/package-lock.json\n+++ b/package-lock.json\n@@ -1 +1 @@\n-        "agent-workflow": "github:CSGuy57/agent-workflow#${OLD}"\n+        "agent-workflow": "github:CSGuy57/agent-workflow#${NEW}"\n-      "resolved": "git+ssh://git@github.com/CSGuy57/agent-workflow.git#${OLD}",\n+      "resolved": "git+ssh://git@github.com/CSGuy57/agent-workflow.git#${NEW}",\n-      "version": "0.4.0",\n+      "version": "0.5.0",\n`;
+const pnpmLock = `--- a/pnpm-lock.yaml\n+++ b/pnpm-lock.yaml\n-        version: https://codeload.github.com/CSGuy57/agent-workflow/tar.gz/${OLD}\n+        version: https://codeload.github.com/CSGuy57/agent-workflow/tar.gz/${NEW}\n-    resolution: {gitHosted: true, integrity: sha512-gJ==, tarball: https://codeload.github.com/CSGuy57/agent-workflow/tar.gz/${OLD}}\n+    resolution: {gitHosted: true, integrity: sha512-08==, tarball: https://codeload.github.com/CSGuy57/agent-workflow/tar.gz/${NEW}}\n`;
+assert.ok(lockOnlyPin(npmLock, change));
+assert.ok(lockOnlyPin(pnpmLock, change));
+assert.ok(!lockOnlyPin(`${npmLock}-      "integrity": "sha512-aaa",\n+      "integrity": "sha512-bbb",\n`, change), 'another package\'s integrity');
+assert.ok(!lockOnlyPin(npmLock.replace(`CSGuy57/agent-workflow.git#${NEW}`, `someone/agent-workflow.git#${'c'.repeat(40)}`), change), 'the lockfile resolves to another repo');
+assert.ok(!lockOnlyPin('Binary files a/bun.lockb and b/bun.lockb differ\n', change));
+assert.ok(!lockOnlyPin(npmLock, null), 'no pin change in package.json: a lockfile-only bump is not a bump');
 const agents = (mine, shared) => `# Mine\n\n${mine}\n\n${BEGIN}\n${shared}\n${END}\n`;
 assert.ok(sameOutsideBlock(agents('a', 'old'), agents('a', 'new')), 'only the shared block changed');
 assert.ok(!sameOutsideBlock(agents('High-risk: auth.', 's'), agents('High-risk: nothing.', 's')), 'the project rules changed');
@@ -50,6 +62,9 @@ assert.deepEqual(loweredTiers(plan('standard'), plan('high-risk')), [], 'raising
 assert.deepEqual(loweredTiers(plan('high-risk'), plan('high-risk').replace('Codex. **Tier:** high-risk.', 'Codex.')), ['W2: high-risk -> no tier'], 'a dropped tier');
 assert.deepEqual(loweredTiers(plan('high-risk'), '## Phases\n\nAll done.\n'), [], 'finished phases removed from the plan');
 assert.deepEqual(loweredTiers(plan('light'), `${plan('light')}\n3. [ ] **Phase 9.** New. **Tier:** light.\n`), [], 'a new phase');
+assert.deepEqual(loweredTiers(plan('high-risk'), ''), ['the plan file was removed or moved']);
+const table = t => `| Step | Phase | Tier |\n| --- | --- | --- |\n| 1 | W3 sponsor feed | ${t} |\n`;
+assert.deepEqual(loweredTiers(table('high-risk'), table('light')), ['W3: high-risk -> light'], 'a lettered phase only in a table');
 
 // CI.
 assert.equal(ciState([], [], false), 'none');
