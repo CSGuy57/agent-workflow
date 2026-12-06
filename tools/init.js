@@ -2,8 +2,10 @@
 // Sets a project up for the shared workflow in one step, and is safe to run again (it never overwrites what exists):
 //   agent-workflow.json   created with the owner's name when absent
 //   the rules file        (agentsFile, AGENTS.md by default) created when absent; the shared rules block added or updated
-//   package.json          the agent-workflow dependency (pinned to --ref, a full commit SHA) and the script names, each only
-//                         when absent; a "test" script only when the project has none (otherwise it says what to add)
+//   package.json          the agent-workflow devDependency (pinned to --ref, a full commit SHA) and the script names, each only
+//                         when absent; a "test" script only when the project has none (otherwise it says what to add).
+//                         A project with no package.json (Python, Gradle, other) gets a dev-only one: the pin, the
+//                         scripts, and a test script that runs its own tests then the drift check (tools/project.js)
 // What it tells you to run next uses the project's package manager (tools/pm.js: npm, pnpm, yarn or bun).
 // Writes only regular files inside the project: a symlink or junction at a destination, or in the folders leading to it,
 // stops init before anything is written. Run it from the project:
@@ -14,9 +16,10 @@ const { parseArgs } = require('node:util');
 const { root, loadConfig } = require('./config');
 const { withBlock, blockState, sharedText } = require('./rules');
 const { packageManager, runScript } = require('./pm');
+const { projectKinds, testScript } = require('./project');
 
 const REPO = 'github:CSGuy57/agent-workflow';
-const SCRIPTS = { review: 'agent-workflow review', status: 'agent-workflow status', dispatch: 'agent-workflow dispatch', usage: 'agent-workflow usage', quality: 'agent-workflow quality', rules: 'agent-workflow rules' };
+const SCRIPTS = { review: 'agent-workflow review', status: 'agent-workflow status', dispatch: 'agent-workflow dispatch', usage: 'agent-workflow usage', quality: 'agent-workflow quality', rules: 'agent-workflow rules', gate: 'agent-workflow gate' };
 const CHECK = 'agent-workflow rules check';
 
 // The destination's full path, refused when it, or any folder on the way, is a symlink or junction (a link could
@@ -61,17 +64,36 @@ function plan(dir, { owner = 'the owner', ref = '' } = {}) {
   const pkgText = read('package.json');
   if (pkgText !== null) {
     const pkg = JSON.parse(pkgText);
-    const next = { ...pkg, scripts: { ...(pkg.scripts || {}) }, dependencies: { ...(pkg.dependencies || {}) } };
+    const next = { ...pkg, scripts: { ...(pkg.scripts || {}) } };
     let changed = false;
-    if (!next.dependencies['agent-workflow'] && !(pkg.devDependencies || {})['agent-workflow']) {
+    // A development tool: pinned in devDependencies, so it never ships with the project's own package.
+    if (!(pkg.dependencies || {})['agent-workflow'] && !(pkg.devDependencies || {})['agent-workflow']) {
       if (!ref) throw new Error('package.json has no agent-workflow dependency: pass --ref SHA (the full commit SHA of the agent-workflow repo to pin).');
-      next.dependencies['agent-workflow'] = `${REPO}#${ref}`; changed = true;
+      next.devDependencies = { ...(pkg.devDependencies || {}), 'agent-workflow': `${REPO}#${ref}` }; changed = true;
     }
     for (const [name, cmd] of Object.entries(SCRIPTS)) if (!(name in next.scripts)) { next.scripts[name] = cmd; changed = true; }
     if (!next.scripts.test) { next.scripts.test = CHECK; changed = true; }
     else if (!/\brules (?:-- )?check\b/.test(next.scripts.test)) notes.push(`Add the drift check to this project's test command, or it never runs: append \`&& ${runScript(pm, 'rules', ['check']).join(' ')}\` to the "test" script in package.json (currently: ${next.scripts.test}).`);
     if (changed) steps.push({ file: 'package.json', action: 'update', content: JSON.stringify(next, null, 2) + '\n' });
-  } else notes.push('No package.json: the tools run through npx (npx github:CSGuy57/agent-workflow#SHA status). Run `agent-workflow rules check` from your test runner to catch drift.');
+  } else {
+    // A project that is not a Node package (Python, Gradle robot code, anything else) gets a dev-only package.json:
+    // it pins the tools and holds the one test command (the project's own tests, then the drift check).
+    if (!ref) {
+      notes.push('No package.json: the tools run through npx (npx github:CSGuy57/agent-workflow#SHA status). Run init again with --ref SHA (the full commit SHA of the agent-workflow repo) to create a dev-only package.json that pins the tools and runs the tests with the drift check.');
+      return { steps, notes, pm };
+    }
+    const kinds = projectKinds(dir);
+    const pkg = {
+      name: `${path.basename(dir).toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^[._-]+/, '') || 'project'}-dev`,
+      private: true,
+      description: `Developer tooling only (the shared agent workflow)${kinds.length ? `; the project itself is built by ${kinds.map(k => k === 'python' ? 'pyproject.toml / pip' : 'Gradle').join(' and ')}` : ''}.`,
+      scripts: { test: testScript(dir), ...SCRIPTS },
+      devDependencies: { 'agent-workflow': `${REPO}#${ref}` }
+    };
+    steps.push({ file: 'package.json', action: 'create', content: JSON.stringify(pkg, null, 2) + '\n' });
+    if (kinds.includes('python')) notes.push('The test script runs the active environment\'s python: activate the project\'s virtual environment (with its dev extras installed) before npm test. Dispatch makes one per worktree (.venv).');
+    notes.push('Commit the package-lock.json that npm install writes, so dispatch\'s clean install (npm ci) works.');
+  }
   return { steps, notes, pm };
 }
 

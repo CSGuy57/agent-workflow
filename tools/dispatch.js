@@ -22,7 +22,8 @@ const { parseWorktrees, parseRemote } = require('./status');
 const usage = require('./usage');
 const { config } = require('./config');
 const { packageManager, command } = require('./pm');
-const { phaseEntry } = require('./plan');
+const { phaseEntry, phaseLabel, PHASE_ID } = require('./plan');
+const { setupSteps, withVenv, projectKinds, VENV } = require('./project');
 
 const AGENTS = ['codex', 'antigravity', 'claude'];
 const TIERS = ['light', 'standard', 'high-risk'];
@@ -85,12 +86,20 @@ const GIT_QUIET = "'gc.auto'='0' 'maintenance.auto'='false'";
 const CLAUDE_TOOLS = ['Edit(./**)', 'Write(./**)', 'Read', 'Glob', 'Grep', 'Bash(npm test)', 'Bash(git status:*)', 'Bash(git diff:*)',
   'Bash(git log:*)', 'Bash(git add:*)', 'Bash(git commit:*)'];
 // The project adds its own named scripts in agent-workflow.json (`claudeTools`), never a bare `node` or `npm run`.
-const claudeTools = (pm = 'npm') => [...CLAUDE_TOOLS.map(t => t === 'Bash(npm test)' ? `Bash(${pm} test)` : t), ...config().claudeTools];
+// A Python or Gradle project (tools/project.js) also lets it run its test and lint tools directly: pytest and ruff
+// through the worktree's own python (its .venv is first on PATH), and named Gradle wrapper tasks with no arguments.
+// No new power: it can already edit and run the project's tests (tools/config.js, SAFE_TOOL).
+const KIND_TOOLS = {
+  python: ['Bash(python -m pytest)', 'Bash(python -m pytest:*)', 'Bash(python -m ruff check:*)', 'Bash(python -m ruff format:*)'],
+  gradle: ['Bash(./gradlew build)', 'Bash(./gradlew test)', 'Bash(./gradlew check)', 'Bash(./gradlew spotlessApply)']
+};
+const claudeTools = (pm = 'npm', kinds = []) => [...CLAUDE_TOOLS.map(t => t === 'Bash(npm test)' ? `Bash(${pm} test)` : t),
+  ...kinds.flatMap(k => KIND_TOOLS[k] || []), ...config().claudeTools];
 
 
 function checkInputs({ agent, phase, topic, tier }) {
   if (!AGENTS.includes(agent)) throw new Error(`--agent must be one of ${AGENTS.join(', ')}.`);
-  if (!/^\d+[a-z]?$/.test(phase || '')) throw new Error('--phase must be a phase number such as 68 or 74b.');
+  if (!PHASE_ID.test(phase || '')) throw new Error('--phase must be a phase such as 68, 74b or W1.');
   if (!/^[a-z0-9][a-z0-9-]{0,40}$/.test(topic || '')) throw new Error('--topic must be lower-case letters, digits and hyphens.');
   if (!TIERS.includes(tier)) throw new Error(`--tier must be one of ${TIERS.join(', ')}.`);
 }
@@ -110,7 +119,7 @@ function pickModel(agent, tier, override) {
 // interactively" → design; "page only" → ui; else mechanical.
 function phaseRole(planText, phase) {
   const entry = phaseEntry(planText, phase);
-  if (!entry) return { error: `Phase ${phase} has no tier in ${config().planFile} (a phase-list line with **Tier:**, a Tier line under its heading, or a table row with a tier or Claude model): pass --agent and --tier.` };
+  if (!entry) return { error: `${phaseLabel(phase)} has no tier in ${config().planFile} (a phase-list line with **Tier:**, a Tier line under its heading, or a table row with a tier or Claude model): pass --agent and --tier.` };
   const { tier, text: line } = entry;
   const kind = tier === 'high-risk' ? 'high-risk'
     : /needs a design pass|run interactively/i.test(line) ? 'design'
@@ -167,9 +176,9 @@ const AGENT_COMMITS = { codex: false, claude: true, antigravity: false };
 // What /dispatch shows Dan for a phase: one line with the whole run and its backup.
 function describeRun(phase, p) {
   const acct = x => x.account ? ` on the ${x.account} account` : '';
-  if (p.interactive) return `Phase ${phase}: ${p.kind} (${p.tier}). Run interactively: ${p.agent}${acct(p)}, ${p.model}, effort ${p.effort}; not dispatched.`;
+  if (p.interactive) return `${phaseLabel(phase)}: ${p.kind} (${p.tier}). Run interactively: ${p.agent}${acct(p)}, ${p.model}, effort ${p.effort}; not dispatched.`;
   const b = p.backup && proposeRun(p.kind, p.tier, true);
-  return `Phase ${phase}: ${p.kind} (${p.tier}). ${p.agent}${acct(p)}, ${p.model || 'its own default model'}, effort ${p.effort || 'its own default'}, ` +
+  return `${phaseLabel(phase)}: ${p.kind} (${p.tier}). ${p.agent}${acct(p)}, ${p.model || 'its own default model'}, effort ${p.effort || 'its own default'}, ` +
     `stopped after ${p.minutes} minutes${p.usd ? ` or $${p.usd}` : ''}. ` +
     (b ? `Backup if it fails or runs out of quota: ${b.agent}${acct(b)}, ${b.model}, effort ${b.effort}; then ${config().owner}.` : `No backup: then ${config().owner}.`);
 }
@@ -194,7 +203,7 @@ function buildBrief({ agent, phase, tier, branch, pr, note, minutes, read, takeo
   const never = ['push', 'merge', 'tag', ...cfg.forbiddenActions, `edit \`${cfg.handoffFile}\` or \`${cfg.agentsFile}\``, 'or change files outside this worktree'].join(', ');
   const sopText = cfg.sopDocs.length ? `, and update the ${cfg.sopDocs.map(d => `\`${d}\``).join(' or ')} section the phase names, if any` : '';
   const refDocs = cfg.referenceDocs.map(d => `\`${d}\``).join(' or ');
-  return `# Dispatched task: Phase ${phase} (${agent}, tier ${tier})
+  return `# Dispatched task: ${phaseLabel(phase)} (${agent}, tier ${tier})
 
 You run headless: nobody can answer a question until you finish. Work only in this worktree, on branch \`${branch}\`${pr ? `; draft PR #${pr} already claims it` : ''}.${minutes ? ` The run is stopped after ${minutes} minutes${commits ? ', uncommitted work lost: commit each finished task, and' : ': finish one task at a time, and'} write \`.dispatch/RESULT.md\` (step 5) before then.` : ''}${takeover ? `
 
@@ -203,7 +212,7 @@ You are the backup: a first run by ${takeover.agent} stopped (${takeover.reason}
 ${agent === 'antigravity' ? `
 Your commands run in a sandbox (PowerShell): no network, no writes outside this worktree, and git does not work there at all (not even \`git status\`). **A tool call that needs a permission ends the whole run at once:** never write outside the worktree, never ask to run a command outside the sandbox, and never use web, browser or MCP tools. **Change files only with your file edit tools, never with a shell command or script:** PowerShell rewrites these UTF-8 files in the wrong encoding.
 ` : ''}
-1. Read \`${cfg.agentsFile}\` (unless your tool loads it already), and in \`${cfg.planFile}\` only the **Phase ${phase}** section (search for its heading). ${files ? `The work is in ${files}: read those, and other files only where a step or one of those files sends you. Do not search the whole repository.` : 'Read only the files its steps name.'}${refDocs ? ' ' :''}${refDocs ? `Open ${refDocs} only at the sections the phase names.` : ''}
+1. Read \`${cfg.agentsFile}\` (unless your tool loads it already), and in \`${cfg.planFile}\` only the **${phaseLabel(phase)}** section (search for its heading). ${files ? `The work is in ${files}: read those, and other files only where a step or one of those files sends you. Do not search the whole repository.` : 'Read only the files its steps name.'}${refDocs ? ' ' :''}${refDocs ? `Open ${refDocs} only at the sections the phase names.` : ''}
 2. Do the phase's steps in order, ${commits ? `one task per commit, \`${pm} test\` before each commit` : `\`${pm} test\` after each task. **Do not commit or run any git command that writes** (add, commit, stash): your sandbox cannot write git\'s files, and the dispatcher commits your work after the run`}. When the phase is done, tick it in the phase list and add its **Done** line in \`${cfg.planFile}\`${sopText}. Never edit \`${cfg.agentsFile}\`: a shared rule the work changes goes under **Open questions** in \`RESULT.md\` as one line for ${cfg.owner}.${note ? `\n   Note from the dispatcher: ${note}` : ''}
 3. Never ${never}. The dispatcher pushes your ${commits ? 'commits' : 'work'}. Never delete, skip or weaken an existing test to make \`${pm} test\` pass: a test that seems wrong is a reason to stop (step 4).
 4. Stop, and write \`.dispatch/BLOCKED.md\` (what you did, the exact question or human step, the files involved), when the phase needs a design pass or an answer from ${cfg.owner}, a step needs a live system, a deploy or an account action, the same test fails twice, or the work would go beyond the files the phase names.
@@ -212,7 +221,7 @@ Your commands run in a sandbox (PowerShell): no network, no writes outside this 
 }
 
 // The agent's command line, as the words of a launcher script line.
-function agentCommand({ agent, model, usd, effort, pm = 'npm' }) {
+function agentCommand({ agent, model, usd, effort, pm = 'npm', kinds = [] }) {
   const eff = effort && EFFORT_ARGS[agent] ? EFFORT_ARGS[agent](effort) : [];
   if (agent === 'codex') {
     // workspace-write: edits and commands inside the worktree only, network off; no git writes (AGENT_COMMITS).
@@ -222,7 +231,7 @@ function agentCommand({ agent, model, usd, effort, pm = 'npm' }) {
   if (agent === 'claude') {
     // --output-format json: one result object with token usage and cost (read by tools/usage.js).
     // --max-budget-usd: the run's spend cap (LIMITS). The account is the watchdog's CLAUDE_CONFIG_DIR (run.json).
-    return ['claude', '-p', '--permission-mode', 'acceptEdits', '--allowedTools', claudeTools(pm).join(','), '--output-format', 'json',
+    return ['claude', '-p', '--permission-mode', 'acceptEdits', '--allowedTools', claudeTools(pm, kinds).join(','), '--output-format', 'json',
       ...(usd ? ['--max-budget-usd', String(usd)] : []), ...(model ? [MODEL_FLAG.claude, model] : []), ...eff, PROMPT];
   }
   // Antigravity CLI: permissions from .dispatch/agy-settings.json (AGY_SETTINGS), one JSON result with usage.
@@ -268,14 +277,14 @@ function workMessage(s, resultText) {
   // Else the first line that is not a heading (an inline "Goal: …" line counts; "User-facing change: …" does not).
   const fallback = lines.find(l => l && !new RegExp(`^${HEADINGS}\\b:?$`, 'i').test(l) && !(heading(l) && !/^goal\b/i.test(l)));
   const first = (after || fallback || '').replace(/`/g, '')
-    .replace(/^goal\b:?\s*/i, '').replace(new RegExp(`^phase ${s.phase}\\b:?\\s*`, 'i'), '');
+    .replace(/^goal\b:?\s*/i, '').replace(new RegExp(`^${/^\d/.test(String(s.phase)) ? 'phase ' : '(?:phase )?'}${String(s.phase).replace(/[^\w]/g, '')}\\b:?\\s*`, 'i'), '');
   // Subject: "Phase N: " and the first sentence, cut at a word to about 72 characters (#40's were long sentences
   // cut mid-word); the whole line goes in the body when it was shortened. A sentence ends at ". " before a capital,
   // so "e.g. this" does not end it.
   const sentence = first.split(/(?<=\.)\s+(?=[A-Z])/)[0].replace(/\.$/, '');
-  const room = 72 - `Phase ${s.phase}: `.length;
+  const room = 72 - `${phaseLabel(s.phase)}: `.length;
   const short = sentence.length <= room ? sentence : `${sentence.slice(0, room + 1).replace(/\s+\S*$/, '')}…`;
-  const subject = `Phase ${s.phase}: ${short || 'dispatched work'}`;
+  const subject = `${phaseLabel(s.phase)}: ${short || 'dispatched work'}`;
   const shortened = short !== sentence || sentence !== first.replace(/\.$/, '');
   return `${subject}\n\n${shortened ? `${first}\n\n` : ''}Dispatched run by ${s.agent} (${s.model || 'its default model'}), ` +
     `started ${s.started}; committed by the dispatcher (the agent's sandbox cannot write git's files).`;
@@ -344,8 +353,9 @@ function killTree(pid) {
 
 // The agent's environment: gc off, and for Claude the named account's settings folder (the default one otherwise,
 // even if this shell had another set).
-function runEnv(info, base = process.env) {
-  const env = { ...base, GIT_CONFIG_PARAMETERS: GIT_QUIET };
+// dir: the worktree, whose .venv (a Python project's) is made active.
+function runEnv(info, base = process.env, dir = null) {
+  const env = { ...(dir ? withVenv(base, dir, WINDOWS) : base), GIT_CONFIG_PARAMETERS: GIT_QUIET };
   delete env.CLAUDE_CONFIG_DIR;
   if (info.agent === 'claude' && info.account && ACCOUNTS[info.account]) env.CLAUDE_CONFIG_DIR = ACCOUNTS[info.account];
   return env;
@@ -360,7 +370,7 @@ function watch(dir) {
   const out = fs.openSync(path.join(box, 'log.txt'), 'a');
   const script = path.join(box, WINDOWS ? 'run.cmd' : 'run.sh');
   const child = spawn(WINDOWS ? 'cmd.exe' : 'sh', WINDOWS ? ['/d', '/c', script] : [script],
-    { cwd: dir, detached: !WINDOWS, stdio: ['ignore', out, out], windowsHide: true, env: runEnv(info) });
+    { cwd: dir, detached: !WINDOWS, stdio: ['ignore', out, out], windowsHide: true, env: runEnv(info, process.env, dir) });
   note(`started pid ${child.pid}, deadline ${info.deadline}`);
   const timer = setTimeout(() => {
     fs.writeFileSync(path.join(box, 'timedout.txt'), new Date().toISOString());
@@ -432,7 +442,7 @@ function main(argv) {
   };
   const planText = () => fs.readFileSync(path.join(top, config().planFile), 'utf8');
   const pm = packageManager(top);
-  const pmTest = cwd => spawnSync(...command(pm.test, WINDOWS), { cwd, encoding: 'utf8', windowsHide: true });
+  const pmTest = cwd => spawnSync(...command(pm.test, WINDOWS), { cwd, encoding: 'utf8', windowsHide: true, env: withVenv(process.env, cwd, WINDOWS) });
   const prFor = branch => JSON.parse(gh(['api', `repos/${remote.owner}/${remote.repo}/pulls?state=open&per_page=100`]))
     .find(p => p.head && p.head.ref === branch);
 
@@ -485,11 +495,13 @@ function main(argv) {
   if (action === 'plan') {
     const role = phaseRole(planText(), o.phase);
     if (role.error) throw new Error(role.error);
-    return console.log(describeRun(o.phase, proposeRun(role.kind, role.tier)));
+    const entry = phaseEntry(planText(), o.phase);
+    const named = entry && entry.agents ? ` The plan names ${entry.agents.primary}${entry.agents.fallback ? `, then ${entry.agents.fallback}` : ''}.` : '';
+    return console.log(describeRun(o.phase, proposeRun(role.kind, role.tier)) + named);
   }
 
   if (action !== 'start') throw new Error('Usage: agent-workflow dispatch plan|start|list|collect ... (see the top of the package\'s tools/dispatch.js).');
-  let topic = o.topic || `phase${o.phase}`;
+  let topic = o.topic || `phase${String(o.phase || '').toLowerCase()}`;
   let phase = o.phase, base = `origin/${config().baseBranch}`, takeover = null, notes = null, first = null, chosen, readText = o.read, note = o.note;
   if (o.backup) {
     // The backup for a first run that stopped (Phase 78, 4): its own branch from the first run's last commit, so it
@@ -503,7 +515,7 @@ function main(argv) {
     }
     if (s.backupOf) throw new Error(`wt-${topic} was already the backup (for ${s.backupOf}): one backup per role, so this phase goes to ${config().owner}.`);
     const kind = s.kind || phaseRole(planText(), s.phase).kind;
-    if (!kind || !ROLES[kind] || ROLES[kind].interactive) throw new Error(`No backup role for Phase ${s.phase}: it goes to ${config().owner}.`);
+    if (!kind || !ROLES[kind] || ROLES[kind].interactive) throw new Error(`No backup role for ${phaseLabel(s.phase)}: it goes to ${config().owner}.`);
     chosen = proposeRun(kind, s.tier, true);
     phase = s.phase;
     // The first run's --read and --note carry over (a "stop before step N" Dan approved), unless given again.
@@ -525,7 +537,7 @@ function main(argv) {
     if (o.tier && !TIERS.includes(o.tier)) throw new Error(`--tier must be one of ${TIERS.join(', ')}.`);
     chosen = proposeRun(role.kind, o.tier || role.tier);
     if (chosen.interactive) {
-      throw new Error(`Phase ${o.phase} is ${role.kind} work (${ROLES[role.kind].what}): personal Claude runs it interactively with ${config().owner}, not /dispatch.`);
+      throw new Error(`${phaseLabel(o.phase)} is ${role.kind} work (${ROLES[role.kind].what}): personal Claude runs it interactively with ${config().owner}, not /dispatch.`);
     }
   }
   const agent = chosen.agent, tier = chosen.tier;
@@ -548,7 +560,7 @@ function main(argv) {
   const usd = LIMITS[tier].usd;
   const read = readText ? readText.split(',').map(f => f.trim()).filter(Boolean) : [];
   const brief = prNumber => buildBrief({ agent, phase, tier, branch, pr: prNumber, note, minutes, read, takeover, pm: pm.name });
-  const words = agentCommand({ agent, model: picked.model, usd, effort, pm: pm.name });
+  const words = agentCommand({ agent, model: picked.model, usd, effort, pm: pm.name, kinds: projectKinds(top) });
   // The account a Claude run bills, checked before anything is pushed.
   const acct = account ? checkAccount(account) : { ok: true };
   // One run at a time (Phase 78, 3), across every worktree.
@@ -556,7 +568,7 @@ function main(argv) {
   const busyText = busy && `${busy.t.branch} is still running (started ${busy.s.started}): one dispatched run at a time.`;
   if (o['dry-run']) {
     console.log(`${busyText ? `Would refuse: ${busyText}\n` : ''}${acct.error ? `Would refuse: ${acct.error}\n` : ''}` +
-      `Would use ${dir} on ${branch}${existing ? ' (existing worktree)' : ` (installed with ${pm.install.join(' ')})`} from ${first ? `${first.branch}'s last commit (${base.slice(0, 7)})` : base}, ` +
+      `Would use ${dir} on ${branch}${existing ? ' (existing worktree)' : ` (installed with ${[pm.install, ...setupSteps(top, { extras: config().pythonExtras, windows: WINDOWS }).map(x => x.words)].map(w => w.join(' ')).join(', then ')})`} from ${first ? `${first.branch}'s last commit (${base.slice(0, 7)})` : base}, ` +
       `claim it with a draft PR${first ? ` and close ${first.branch}'s PR #${first.run.pr}` : ''}, ` +
       `and run${account ? ` on the ${account} Claude account` : ''}${effort ? `, effort ${effort}` : ''}, stopped after ${minutes} minutes${agent === 'claude' ? ` or $${usd}` : ''}:\n  ${words.map(quote).join(' ')}\n`);
     return console.log(brief(null));
@@ -576,21 +588,30 @@ function main(argv) {
     const install = packageManager(dir);
     const ci = spawnSync(...command(install.install, WINDOWS), { cwd: dir, stdio: 'inherit' });
     if (ci.status !== 0) throw new Error(`${install.install.join(' ')} failed in the new worktree.`);
+    // A Python or Gradle project's own setup (tools/project.js): a .venv with the project installed, or a Gradle build.
+    for (const step of setupSteps(dir, { extras: config().pythonExtras, windows: WINDOWS })) {
+      console.log(`Setting up ${step.what}: ${step.words.join(' ')}`);
+      const r = spawnSync(...command(step.words, WINDOWS), { cwd: dir, stdio: 'inherit' });
+      if (r.status !== 0) throw new Error(`${step.words.join(' ')} failed in the new worktree.`);
+    }
   }
   // .dispatch/ stays out of every worktree's commits (info/exclude is shared by all worktrees).
   const exclude = path.join(gitDir, 'info', 'exclude');
   fs.mkdirSync(path.dirname(exclude), { recursive: true });
-  if (!(fs.existsSync(exclude) ? fs.readFileSync(exclude, 'utf8') : '').split(/\r?\n/).includes('.dispatch/')) fs.appendFileSync(exclude, '\n.dispatch/\n');
+  // So does a Python project's .venv, which dispatch makes even where the project does not ignore it.
+  for (const entry of ['.dispatch/', `${VENV}/`]) {
+    if (!(fs.existsSync(exclude) ? fs.readFileSync(exclude, 'utf8') : '').split(/\r?\n/).includes(entry)) fs.appendFileSync(exclude, `\n${entry}\n`);
+  }
 
   // Claim: the first commit is pushed and a draft PR opened before the agent starts (AGENTS.md, Claim work).
-  if (!git(dir, 'log', '--oneline', `origin/${config().baseBranch}..HEAD`)) git(dir, 'commit', '--allow-empty', '-q', '-m', `Claim Phase ${phase} (dispatched to ${agent})`);
+  if (!git(dir, 'log', '--oneline', `origin/${config().baseBranch}..HEAD`)) git(dir, 'commit', '--allow-empty', '-q', '-m', `Claim ${phaseLabel(phase)} (dispatched to ${agent})`);
   git(dir, 'push', '--quiet', 'origin', `HEAD:refs/heads/${branch}`);
   let pr = prFor(branch);
   const who = `${agent}${account ? ` (${account} account)` : ''}`;
   if (!pr) {
-    const body = `**Goal:** Phase ${phase} (\`${config().planFile}\`), dispatched to ${who} headless, tier ${tier}` +
+    const body = `**Goal:** ${phaseLabel(phase)} (\`${config().planFile}\`), dispatched to ${who} headless, tier ${tier}` +
       `${first ? `, as the backup for ${first.branch} (${takeover.reason}; PR #${first.run.pr})` : ''}.\n\n**Status:** running. The dispatcher replaces this body with the agent's result.`;
-    pr = JSON.parse(gh(['api', `repos/${remote.owner}/${remote.repo}/pulls`, '-f', `title=Phase ${phase} (${agent}${first ? ', backup' : ''})`,
+    pr = JSON.parse(gh(['api', `repos/${remote.owner}/${remote.repo}/pulls`, '-f', `title=${phaseLabel(phase)} (${agent}${first ? ', backup' : ''})`,
       '-f', `head=${branch}`, '-f', `base=${config().baseBranch}`, '-F', 'draft=true', '-F', 'body=@-'], body));
   }
   const box = path.join(dir, '.dispatch');
@@ -619,7 +640,7 @@ function main(argv) {
     }
   }
 
-  console.log(`Dispatched Phase ${phase} to ${who} in ${dir} (${branch}, draft PR #${pr.number}: ${pr.html_url}); stopped after ${minutes} minutes.\n` +
+  console.log(`Dispatched ${phaseLabel(phase)} to ${who} in ${dir} (${branch}, draft PR #${pr.number}: ${pr.html_url}); stopped after ${minutes} minutes.\n` +
     `Check with: npx --no-install agent-workflow status, or npx --no-install agent-workflow dispatch collect --topic ${topic}`);
 }
 
@@ -628,5 +649,5 @@ if (require.main === module) {
   catch (error) { console.error(error.message); process.exitCode = 1; }
 }
 
-module.exports = { AGY_SETTINGS, ROLES, ACCOUNTS, EFFORT_ARGS, phaseRole, proposeRun, describeRun, takeoverNotes, checkAccount, runEnv, usageRecord, AGENTS, PROMPT, CLAUDE_TOOLS, claudeTools, MODELS, MODEL_FLAG, LIMITS, GIT_QUIET, AGENT_COMMITS, pickModel, checkInputs, buildBrief,
+module.exports = { AGY_SETTINGS, ROLES, ACCOUNTS, EFFORT_ARGS, phaseRole, proposeRun, describeRun, takeoverNotes, checkAccount, runEnv, usageRecord, AGENTS, PROMPT, CLAUDE_TOOLS, KIND_TOOLS, claudeTools, MODELS, MODEL_FLAG, LIMITS, GIT_QUIET, AGENT_COMMITS, pickModel, checkInputs, buildBrief,
   workMessage, agentCommand, launcherScript, runState, clearStaleLock, startWatch, quote };

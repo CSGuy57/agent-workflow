@@ -1,6 +1,6 @@
 {
   "name": "agent-workflow",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Shared multi-agent workflow tools, Claude plugin and rules",
   "scripts": {
     "test": "node tests/run.js"

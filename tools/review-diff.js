@@ -19,6 +19,7 @@ const CLAUDE_REVIEW_USD = { routine: 3, 'high-risk': 5 };   // Dan, 2026-12-05: 
 const REVIEW_TIMEOUT_MS = 10 * 60 * 1000;
 
 const { config, setConfig, parseConfig, matchesAny } = require('./config');
+const project = require('./project');
 const MAX_DIFF_BYTES = 180000;
 const DEFAULT_MONTHLY_CREDITS = 1500;
 const EFFORT_CREDIT_BUFFER = { lite: 35, balanced: 180 };
@@ -30,8 +31,9 @@ function isGeneratedPath(filePath) {
   if (!p) return false;
   if (p === 'agent-workflow.json') return false;   // the review rules are always reviewed
   if (matchesAny(config().generatedPaths, p)) return true;
+  if (matchesAny(project.GENERATED, p)) return true;   // Python and Gradle build output and caches
   if (/(?:^|\/)(?:dist|build)\//.test(p)) return true;
-  if (/(?:^|\/)(?:pnpm-lock\.yaml|bun\.lockb?|npm-shrinkwrap\.json)$/.test(p)) return true;   // lockfiles of every package manager
+  if (/(?:^|\/)(?:package-lock\.json|pnpm-lock\.yaml|bun\.lockb?|npm-shrinkwrap\.json)$/.test(p)) return true;   // lockfiles of every package manager, even when generatedPaths replaces the default list
   return /\.(?:lock|min\.js|min\.css|map|svg)$/i.test(p);
 }
 
@@ -145,6 +147,7 @@ function parseArgs(argv) {
     includeDocs: false,
     post: false,
     highRisk: false,
+    printPrompt: false,
     help: false
   };
 
@@ -164,6 +167,7 @@ function parseArgs(argv) {
     if (arg === '--post') { opts.post = true; continue; }
     if (arg === '--check-credits') { opts.checkCredits = true; continue; }
     if (arg === '--high-risk') { opts.highRisk = true; continue; }
+    if (arg === '--print-prompt') { opts.printPrompt = true; continue; }
 
     if (arg === '--copilot') { opts.copilot = 'lite'; continue; }
     if (arg.startsWith('--copilot=')) {
@@ -223,6 +227,26 @@ function truncateUtf8(text, maxBytes) {
   return buf.subarray(0, end).toString('utf8') + `\n\n[Diff truncated at ${maxBytes} bytes]`;
 }
 
+// The reviewer's last line decides whether an agent may merge (tools/gate.js): blocking or clear. No verdict line
+// counts as blocking.
+const VERDICT_INSTRUCTION = 'End with exactly one last line: "Verdict: blocking" if any finding must be fixed before merging (any High; ' +
+  'a Medium bug, security issue or missing test for changed logic), otherwise "Verdict: clear".';
+function parseVerdict(output) {
+  const lines = String(output || '').split(/\r?\n/).map(l => l.replace(/[*_`#>]/g, '').trim()).filter(Boolean);
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const m = /^verdict:\s*(blocking|clear)\b/i.exec(lines[i]);
+    if (m) return m[1].toLowerCase();
+  }
+  return 'unknown';
+}
+
+// Records the verdict for the reviewed commit in the worktree's git folder, where `agent-workflow gate` reads it.
+function recordReview(repoRoot, record) {
+  const r = runGit(['rev-parse', '--git-path', 'agent-workflow-review.json'], repoRoot);
+  if (r.status !== 0) return;
+  fs.writeFileSync(path.resolve(repoRoot, r.stdout.trim()), JSON.stringify(record, null, 2) + '\n');
+}
+
 function buildPrompt({ base, branch, codeFiles, docFiles, generatedFiles, checklist, diff }) {
   const truncatedDiff = truncateUtf8(diff, MAX_DIFF_BYTES);
   const cut = truncatedDiff === String(diff || '') ? []
@@ -232,6 +256,7 @@ function buildPrompt({ base, branch, codeFiles, docFiles, generatedFiles, checkl
     '',
     'Focus ONLY on concrete bugs, regressions, security issues, missing test coverage, and rule/checklist violations.',
     'Skip style nits. Cite `file:line` and severity (High/Medium/Low) for each finding, or say "No issues found." if clean.',
+    VERDICT_INSTRUCTION,
     '',
     `Reviewed code files (${codeFiles.length}): ${codeFiles.join(', ') || '(none)'}`,
     `Reviewed doc/config files (${docFiles.length}): ${docFiles.join(', ') || '(none)'}`
@@ -447,6 +472,7 @@ function usageText() {
     '  --include-docs          Review even when only docs/config files changed',
     '  --post                  Post local review output as a PR comment via gh',
     '  --dry-run               Show reviewer, file classification, and diff size only',
+    '  --print-prompt          Print the review prompt and stop (for a reviewer run by hand, such as a subagent)',
     '  -h, --help              Show this help'
   ].join('\n');
 }
@@ -524,7 +550,7 @@ async function main(argv = process.argv.slice(2)) {
 
   let reviewer;
   try {
-    reviewer = pickReviewer(branch, opts.with);
+    reviewer = opts.printPrompt ? 'none' : pickReviewer(branch, opts.with);
   } catch (err) {
     console.error(err.message);
     return 1;
@@ -552,7 +578,7 @@ async function main(argv = process.argv.slice(2)) {
     diff += diffRes.stdout || '';
   }
 
-  if (opts.dryRun) {
+  if (opts.dryRun && !opts.printPrompt) {
     const diffBytes = Buffer.byteLength(diff, 'utf8');
     const diffLines = diff ? diff.split(/\r?\n/).length : 0;
     console.log(`Base: ${base}`);
@@ -571,6 +597,11 @@ async function main(argv = process.argv.slice(2)) {
   const baseAgents = runGit(['show', `${base}:${config().agentsFile}`], repoRoot);   // the base's checklist, for the same reason
   const checklist = baseAgents.status === 0 ? extractChecklist(baseAgents.stdout) : '';
   const prompt = buildPrompt({ base, branch, codeFiles, docFiles, generatedFiles, checklist, diff });
+  if (opts.printPrompt) {
+    console.log(prompt);
+    return 0;
+  }
+  const reviewedHead = runGit(['rev-parse', 'HEAD'], repoRoot).stdout.trim();
   const review = (who, model) => {
     const { cmd, args } = buildCliInvocation(who, model, process.platform, { highRisk: opts.highRisk });
     console.error(`Reviewing with ${who}${model ? ` (${model})` : ''}; stopped after ${REVIEW_TIMEOUT_MS / 60000} minutes.`);
@@ -607,6 +638,9 @@ async function main(argv = process.argv.slice(2)) {
 
   const output = (reviewRes.stdout || '').trim();
   console.log(output);
+  const verdict = parseVerdict(output);
+  recordReview(repoRoot, { head: reviewedHead, base, reviewer, fallback: !!fallback, highRisk: opts.highRisk, verdict, at: new Date().toISOString() });
+  if (verdict === 'unknown') console.error('The review ended with no "Verdict:" line, so it counts as blocking.');
 
   if (opts.post && output) {
     const commentArgs = ['pr', 'comment', ...(opts.pr ? [String(opts.pr)] : []), '--body-file', '-'];
@@ -648,6 +682,8 @@ module.exports = {
   parseArgs,
   truncateUtf8,
   buildPrompt,
+  parseVerdict,
+  VERDICT_INSTRUCTION,
   buildCliInvocation,
   GEMINI_MODELS,
   CODEX_MODELS,

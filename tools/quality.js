@@ -17,7 +17,8 @@ const LOOKBACK_DAYS = 120;   // PRs merged longer ago than this are left out of 
 const MIN_PRS = 3;           // fewest merged PRs of one agent at one tier before a finding about them
 const CACHE = 'pr-outcomes.json';
 
-const phaseOf = title => (/\bPhase (\d+[a-z]?)\b/i.exec(title || '') || [])[1] || null;
+// "Phase 68 …", or a dispatched lettered phase's title, which starts with its name ("W1 (codex)").
+const phaseOf = title => { const m = /\bPhase (\d+[a-z]?)\b/i.exec(title || '') || /^([A-Za-z]\d+[a-z]?) \((?:codex|claude|antigravity)\b/.exec(title || ''); return m ? m[1] : null; };
 
 // The tier the plan gives a phase, in any format tools/plan.js reads (a phase-list line with **Tier:**, a Tier line
 // under its heading, or a run-order table row), or 'unknown'.

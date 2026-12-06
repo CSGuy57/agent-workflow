@@ -38,7 +38,8 @@ assert.equal(fs.existsSync(path.join(node, 'agent-workflow.json')), false, '--dr
 const done = init(node, '--ref', SHA);
 assert.equal(done.status, 0);
 const pkg = JSON.parse(read(node, 'package.json'));
-assert.equal(pkg.dependencies['agent-workflow'], `github:CSGuy57/agent-workflow#${SHA}`);
+assert.equal(pkg.devDependencies['agent-workflow'], `github:CSGuy57/agent-workflow#${SHA}`, 'a development tool: pinned in devDependencies');
+assert.equal(pkg.dependencies, undefined, 'no empty dependencies list is added');
 assert.equal(pkg.scripts.status, 'my status', 'an existing script is never overwritten');
 assert.equal(pkg.scripts.review, 'agent-workflow review');
 assert.equal(pkg.scripts.test, 'node tests/smoke.js', 'the project\'s own test command is never replaced');
@@ -119,3 +120,45 @@ assert.equal(plan(project({ 'package.json': '{ "packageManager": "pnpm@10.4.1" }
 for (const test of ['vitest run && npm run rules -- check', 'vitest run && pnpm run rules check', 'agent-workflow rules check'])
   assert.equal(plan(project({ 'package.json': JSON.stringify({ scripts: { test }, devDependencies: { 'agent-workflow': 'x' } }) })).notes.length, 0, test);
 console.log('init tests: passed');
+
+// A project with no package.json (Python, Gradle robot code, anything else): with --ref, a dev-only package.json
+// that pins the tools in devDependencies and runs the project's own tests, then the drift check.
+const { projectKinds, pythonExtras, setupSteps, withVenv, testScript } = require('../tools/project');
+const { gradleWords } = require('../tools/gradle');
+const py = project({ 'pyproject.toml': '[project]\nname = "x"\n\n[project.optional-dependencies]\ndev = ["pytest", "ruff"]\nplot = ["matplotlib"]\n"test" = ["x"]\n\n[tool.ruff]\n' });
+assert.match(init(py).stdout, /--ref SHA[\s\S]*dev-only package\.json/, 'without --ref: told how to get one, nothing invented');
+assert.equal(fs.existsSync(path.join(py, 'package.json')), false);
+assert.equal(init(py, '--ref', SHA).status, 0);
+const pyPkg = JSON.parse(read(py, 'package.json'));
+assert.equal(pyPkg.private, true);
+assert.deepEqual(pyPkg.devDependencies, { 'agent-workflow': `github:CSGuy57/agent-workflow#${SHA}` });
+assert.equal(pyPkg.dependencies, undefined);
+assert.equal(pyPkg.scripts.test, 'python -m ruff check . && python -m pytest -q && agent-workflow rules check');
+assert.equal(pyPkg.scripts.review, 'agent-workflow review');
+assert.match(pyPkg.name, /-dev$/);
+assert.match(init(py).stdout, /nothing to change/, 'and a second run keeps it');
+assert.deepEqual(projectKinds(py), ['python']);
+assert.deepEqual(pythonExtras(read(py, 'pyproject.toml')), ['dev', 'plot', 'test']);
+const steps = setupSteps(py, { windows: false });
+assert.deepEqual(steps.map(s => s.words), [['python3', '-m', 'venv', '.venv'], [path.join('.venv', 'bin', 'python'), '-m', 'pip', 'install', '--quiet', '-e', '.[dev,test]']], 'the default extras it defines');
+assert.equal(setupSteps(py, { extras: ['dev', 'plot'], windows: true })[1].words.join(' '), `${path.join('.venv', 'Scripts', 'python.exe')} -m pip install --quiet -e .[dev,plot]`, 'configured extras; Windows paths');
+assert.deepEqual(withVenv({ PATH: '/usr/bin' }, py, false), { PATH: '/usr/bin' }, 'no .venv: the environment as given');
+fs.mkdirSync(path.join(py, '.venv'));
+const venvEnv = withVenv({ Path: 'C:\\Windows', X: '1' }, py, true);
+assert.equal(venvEnv.Path, `${path.join(py, '.venv', 'Scripts')};C:\\Windows`, 'Windows: its Path key, scripts first');
+assert.equal(venvEnv.VIRTUAL_ENV, path.join(py, '.venv'));
+assert.equal(venvEnv.PATH, undefined, 'no second PATH key');
+assert.equal(withVenv({ PATH: '/usr/bin' }, py, false).PATH, `${path.join(py, '.venv', 'bin')}:/usr/bin`);
+assert.deepEqual(setupSteps(project({ 'requirements.txt': 'x\n' }), { windows: false }).map(s => s.words[s.words.length - 1]), ['.venv', 'requirements.txt'], 'requirements.txt alone');
+
+const robot = project({ gradlew: '#!/bin/sh\n', 'build.gradle': 'plugins {}\n' });
+assert.equal(init(robot, '--ref', SHA).status, 0);
+assert.equal(JSON.parse(read(robot, 'package.json')).scripts.test, 'agent-workflow gradle test && agent-workflow rules check');
+assert.deepEqual(projectKinds(robot), ['gradle']);
+assert.deepEqual(setupSteps(robot, { windows: false }).map(s => s.words), [['./gradlew', '--no-daemon', 'assemble']]);
+assert.deepEqual(setupSteps(robot, { windows: true })[0].words[0], 'gradlew.bat');
+assert.deepEqual(gradleWords(robot, ['test'], true), ['gradlew.bat', 'test']);
+assert.deepEqual(gradleWords(project({ 'build.gradle': '' }), ['test'], false), ['gradle', 'test'], 'no wrapper: gradle on PATH');
+assert.equal(testScript(project({})), 'agent-workflow rules check', 'any other project: the drift check');
+assert.deepEqual(setupSteps(project({ 'package.json': '{}' })), [], 'a Node project needs nothing more');
+console.log('init tests (project kinds): passed');

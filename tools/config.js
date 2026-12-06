@@ -6,7 +6,7 @@ const path = require('node:path');
 
 const DEFAULTS = {
   owner: 'the owner',                                  // who the agents hand questions to ("a question for Dan")
-  planFile: 'docs/PLAN.md',                            // each phase's tier: a phase-list line, a heading's Tier line or a table row (tools/plan.js)
+  planFile: 'docs/PLAN.md',                            // each phase's tier: a phase-list entry (68 or W1), a heading's Tier line or a table row (tools/plan.js)
   agentsFile: 'AGENTS.md',                             // shared rules; its "PR Review Checklist" feeds the reviewer
   handoffFile: 'HANDOFF.md',                           // live-state file agents must not edit
   baseBranch: 'main',                                  // the branch pull requests merge into (`master` in older repos)
@@ -14,13 +14,20 @@ const DEFAULTS = {
   sopDocs: [],                                         // docs a finished phase updates at the section it names
   referenceDocs: [],                                   // docs agents open only at the section a phase names
   generatedPaths: ['package-lock.json'],               // files a review skips: a path, a folder (`convex/_generated/`) or a glob (`*`, `**`)
+  ownerReviewPaths: [],                                // paths whose change always stops for the owner (`agent-workflow gate`), on top of its built-in list
   forbiddenActions: [],                                // extra things a headless agent must never do ("run `clasp`")
-  claudeTools: []                                      // extra Bash(...) rules headless Claude may run unasked
+  claudeTools: [],                                     // extra Bash(...) rules headless Claude may run unasked
+  pythonExtras: []                                     // a Python project's extras dispatch installs in a new worktree (default: whichever of dev, test, tests it defines)
 };
 
 // A named script only, never a bare node / npm run: `<pm> run <script>` (npm, pnpm, yarn, bun), `node <file>.js`, or the
 // pnpm / yarn shorthand `<pm> <script>` exactly (no `:*`, so no arguments), never one of their own commands.
-const SAFE_TOOL = /^Bash\((?:(?:npm|pnpm|yarn|bun) run [\w:-]+(?::\*)?|node [\w./-]+\.js|(pnpm|yarn) ([\w:-]+))\)$/;
+// Python and Gradle projects may also name pytest or ruff through the project's python (`python -m pytest`, with `:*`
+// for arguments), or one Gradle wrapper task with no arguments or options (`./gradlew test`; `--scan` would upload the
+// build, `--init-script` load one). pytest's and ruff's arguments can reach outside the worktree (-p, --basetemp,
+// --fix on another path), which grants nothing new: the agent can already edit the tests and conftest.py that
+// `<pm> test` runs.
+const SAFE_TOOL = /^Bash\((?:(?:npm|pnpm|yarn|bun) run [\w:-]+(?::\*)?|node [\w./-]+\.js|(pnpm|yarn) ([\w:-]+)|python -m (?:pytest|ruff check|ruff format)(?::\*)?|\.\/gradlew [A-Za-z:][\w:-]*)\)$/;
 const PM_BUILTINS = new Set(('add audit bin cache config create dedupe deploy dlx doctor env exec fetch global i import info init install ' +
   'install-test it link licenses list ls node npm outdated pack patch patch-commit plugin prune publish rebuild remove rm root run ' +
   'self-update server set setup store unlink un uninstall up update upgrade version why workspace workspaces x').split(' '));
@@ -65,13 +72,16 @@ function parseConfig(text, label) {
   for (const k of PATH_KEYS) if (k in given && !safeRelative(given[k])) throw new Error(`${label}: "${k}" must be a relative path inside the project.`);
   if (given.statusChecks && !safeRelative(given.statusChecks)) throw new Error(`${label}: "statusChecks" must be a relative path inside the project.`);
   for (const k of ['referenceDocs', 'sopDocs']) for (const p of given[k] || []) if (!safeRelative(p)) throw new Error(`${label}: "${k}" entry "${p}" must be a relative path inside the project.`);
-  for (const t of given.claudeTools || []) if (!safeTool(t)) throw new Error(`${label}: claudeTools entry "${t}" must look like Bash(npm run <script>), Bash(pnpm run <script>), Bash(pnpm <script>) or Bash(node <file>.js): a bare node or npm run, or a package manager command such as pnpm exec, would let headless Claude run anything.`);
+  for (const t of given.claudeTools || []) if (!safeTool(t)) throw new Error(`${label}: claudeTools entry "${t}" must look like Bash(npm run <script>), Bash(pnpm run <script>), Bash(pnpm <script>), Bash(node <file>.js), Bash(python -m pytest:*) or Bash(./gradlew <task>): a bare node or npm run, or a package manager command such as pnpm exec, would let headless Claude run anything.`);
+  for (const e of given.pythonExtras || []) if (!/^[A-Za-z0-9][\w.-]*$/.test(e)) throw new Error(`${label}: pythonExtras entry "${e}" must be an extra's name, such as dev.`);
+  for (const g of given.ownerReviewPaths || []) if (!safeRelative(g.replace(/\/+$/, ''))) throw new Error(`${label}: ownerReviewPaths entry "${g}" must be a relative path inside the project.`);
   for (const g of given.generatedPaths || []) {
     if (!safeRelative(g.replace(/\/+$/, ''))) throw new Error(`${label}: generatedPaths entry "${g}" must be a relative path inside the project.`);
     if (/^(?:\*\*?\/?)+\*?$/.test(normalize(g))) throw new Error(`${label}: generatedPaths entry "${g}" would skip every file.`);
   }
   const out = { ...DEFAULTS, ...given };
   out.generatedPaths = out.generatedPaths.map(normalize);
+  out.ownerReviewPaths = out.ownerReviewPaths.map(normalize);
   for (const k of PATH_KEYS) out[k] = normalize(out[k]);
   return out;
 }

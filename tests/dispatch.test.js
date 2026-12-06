@@ -5,9 +5,10 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { AGY_SETTINGS, PROMPT, MODELS, MODEL_FLAG, LIMITS, GIT_QUIET, AGENT_COMMITS, pickModel, checkInputs, buildBrief, workMessage, agentCommand, launcherScript,
+const { AGY_SETTINGS, KIND_TOOLS, PROMPT, MODELS, MODEL_FLAG, LIMITS, GIT_QUIET, AGENT_COMMITS, pickModel, checkInputs, buildBrief, workMessage, agentCommand, launcherScript,
   runState, clearStaleLock, startWatch, quote, ROLES, ACCOUNTS, phaseRole, proposeRun, describeRun, takeoverNotes, checkAccount, runEnv,
   usageRecord } = require('../tools/dispatch');
+const { phaseEntry, phaseLabel } = require('../tools/plan');
 
 // The encoding check (tests/encoding.js) catches UTF-8 read as Windows-1252, and leaves real text alone.
 const { MOJIBAKE } = require('./encoding');
@@ -58,6 +59,44 @@ assert.deepEqual(phaseRole(HEADING_PLAN, '5'), { kind: 'high-risk', tier: 'high-
 assert.deepEqual(phaseRole(HEADING_PLAN, '6').tier, 'light', 'a sub-heading is still the phase\'s section');
 assert.match(phaseRole(HEADING_PLAN, '7').error, /has no tier/, 'the next phase\'s Tier line is not this one\'s');
 assert.deepEqual(phaseRole(PLAN + '\n| x | Phase 61: other | Opus |', '61').tier, 'standard', 'the phase list wins over a table');
+// Lettered phases with their title in the bold (team-website's "**W1. Scaffold.**"), a Tier anywhere in the paragraph.
+const LETTER_PLAN = [
+  '## 8. Phases', '',
+  '**W0. Decisions (Dan).** Section 2 answered.', '',
+  '**W1. Scaffold.** Astro, workflows. **Agent:** Claude / Codex. **Tier:** standard.', '',
+  '**W5a. Sponsor feed, tracker side** (in the sponsors repo).',
+  'Per 7a. **Agent:** Codex (owns PR #9) / Antigravity. **Tier:** high-risk.', '',
+  '**W5b. Sponsor feed, site side.** Per 7a. Page only.',
+  '**Tier:** light.', '',
+  '**W8. Cutover** (after Dan\'s yes):', '1. Point DNS.', '',
+  '## 3. Architecture', '**Tier:** high-risk'
+].join('\n');
+assert.deepEqual(phaseRole(LETTER_PLAN, 'W1'), { kind: 'mechanical', tier: 'standard' });
+assert.deepEqual(phaseRole(LETTER_PLAN, 'w1'), { kind: 'mechanical', tier: 'standard' }, 'any case');
+assert.deepEqual(phaseRole(LETTER_PLAN, 'W5a'), { kind: 'high-risk', tier: 'high-risk' }, 'a Tier on a later line of the paragraph');
+assert.deepEqual(phaseRole(LETTER_PLAN, 'W5b'), { kind: 'ui', tier: 'light' });
+assert.match(phaseRole(LETTER_PLAN, 'W0').error, /^W0 has no tier/, 'no Tier: no entry, named by its own label');
+assert.match(phaseRole(LETTER_PLAN, 'W8').error, /has no tier/, 'a numbered list under an entry is not a Tier');
+assert.match(phaseRole(LETTER_PLAN, '3').error, /has no tier/, 'a numbered section heading is not Phase 3');
+assert.match(phaseRole(LETTER_PLAN, 'W5').error, /has no tier/, 'W5 is not W5a');
+assert.deepEqual(phaseEntry(LETTER_PLAN, 'W5a').agents, { primary: 'codex', fallback: 'antigravity' }, 'the Agent line, primary then fallback');
+assert.equal(phaseEntry(LETTER_PLAN, 'W5b').agents, null);
+assert.deepEqual(phaseEntry(PLAN, '61').agents, { primary: 'antigravity', fallback: 'claude' }, 'the sponsors list format too');
+assert.deepEqual(phaseRole('## W2. Export\n**Tier:** standard', 'W2'), { kind: 'mechanical', tier: 'standard' }, 'a lettered heading');
+assert.deepEqual(phaseRole('| 1 | W3: pages | Sonnet |', 'W3'), { kind: 'mechanical', tier: 'standard' }, 'a lettered table row');
+// The paragraph never reaches into the next entry (review of #10).
+assert.equal(phaseEntry('- [ ] **Phase 70.** a\n- [ ] **Phase 71.** b **Tier:** high-risk.', '70'), null, 'a numbered entry\'s Tier is on its own line');
+assert.equal(phaseEntry('5. [ ] **Phase 80.** Docs.\n**Alongside the list:** **Phase 78.** x **Tier:** high-risk.\n\n| 1 | Phase 80 | Haiku |', '80').tier, 'light', 'the next line\'s entry is not Phase 80\'s; the table still counts');
+assert.equal(phaseEntry('* **W1. a**\n* **W2. b** **Tier:** high-risk.', 'W1'), null, 'a bullet starts the next entry');
+assert.equal(phaseEntry('**W1. a**\n**W2. b** **Tier:** high-risk.', 'W1'), null, 'another bold phase starts the next entry');
+assert.equal(phaseEntry('**W2. b.** See **W1. Scaffold.** **Tier:** high-risk.\n\n**W1. Scaffold.** **Tier:** light.', 'W1').tier, 'light', 'a mention inside another entry is not W1\'s entry');
+assert.equal(phaseEntry('- [ ] **W4. CMS.** Pages CMS.\n  **Agent:** Codex. **Tier:** standard.', 'W4').tier, 'standard', 'a list item\'s continuation line');
+assert.deepEqual(phaseEntry('**W1. a.** x\n**Agent:** Codex / Claude\n**Tier:** light', 'W1').agents, { primary: 'codex', fallback: 'claude' }, 'an Agent line with no period');
+assert.deepEqual(phaseEntry('## Phase 9\n**Tier:** light\n**Agent:** Codex / Claude\n## Phase 10', '9').agents, { primary: 'codex', fallback: 'claude' }, 'an Agent line after the Tier line');
+assert.equal(phaseEntry('## Phase 9\n**Tier:** light\n## Phase 10\n**Agent:** Codex', '9').agents, null, 'not the next section\'s');
+assert.equal(phaseLabel('68'), 'Phase 68'); assert.equal(phaseLabel('W1'), 'W1');
+assert.match(buildBrief({ agent: 'codex', phase: 'W1', tier: 'standard', branch: 'codex/phasew1', pr: 1 }), /^# Dispatched task: W1 \(codex[\s\S]*only the \*\*W1\*\* section/);
+assert.match(workMessage({ agent: 'codex', phase: 'W1', started: 'x' }, '**Done:** W1: scaffold the site.'), /^W1: scaffold the site\n/);
 // The real plan parses: every phase in its list gets a kind.
 assert.match(describeRun('69', proposeRun('design', 'standard')), /Run interactively: claude on the personal account, sonnet, effort high; not dispatched/);
 const realPlan = fs.readFileSync(path.join(__dirname, 'fixtures', 'project', 'docs', 'PLAN.md'), 'utf8');
@@ -95,6 +134,14 @@ assert.equal(runEnv({ agent: 'claude', account: 'teachers' }, { CLAUDE_CONFIG_DI
 assert.equal(runEnv({ agent: 'claude', account: 'personal' }, { CLAUDE_CONFIG_DIR: 'x' }).CLAUDE_CONFIG_DIR, undefined);
 assert.equal(runEnv({ agent: 'codex', account: 'teachers' }, {}).CLAUDE_CONFIG_DIR, undefined);
 assert.equal(runEnv({ agent: 'codex' }, {}).GIT_CONFIG_PARAMETERS, GIT_QUIET);
+{ // A Python worktree's .venv is active for the agent.
+  const wt = fs.mkdtempSync(path.join(os.tmpdir(), 'aw-venv-'));
+  assert.equal(runEnv({ agent: 'codex' }, { PATH: '/usr/bin' }, wt).VIRTUAL_ENV, undefined, 'no .venv: nothing added');
+  fs.mkdirSync(path.join(wt, '.venv'));
+  const env = runEnv({ agent: 'codex' }, { PATH: '/usr/bin' }, wt);
+  assert.equal(env.VIRTUAL_ENV, path.join(wt, '.venv'));
+  assert.equal(env.GIT_CONFIG_PARAMETERS, GIT_QUIET);
+}
 // It bills Teachers only when that folder is signed in to another organization than the personal one.
 const authAs = (teachers, personal) => dir => dir ? teachers : personal;
 assert.deepEqual(checkAccount('personal', () => { throw new Error('not asked'); }), { ok: true });
@@ -127,6 +174,7 @@ assert.deepEqual([rec.kind, rec.account, rec.effort, rec.backup], ['ui', 'teache
 const good = { agent: 'codex', phase: '68', topic: 'phase68', tier: 'standard' };
 checkInputs(good);
 checkInputs({ ...good, agent: 'claude', phase: '74b', tier: 'high-risk' });
+checkInputs({ ...good, phase: 'W5b' });
 assert.throws(() => checkInputs({ ...good, agent: 'gemini' }), /--agent/);
 assert.throws(() => checkInputs({ ...good, phase: 'x' }), /--phase/);
 assert.throws(() => checkInputs({ ...good, topic: 'Phase 68; rm' }), /--topic/);
@@ -211,6 +259,15 @@ assert.doesNotMatch(pnpmBrief, /(?<!p)npm test/);
 assert.match(buildBrief({ ...good, branch: 'b', pr: 1, pm: 'yarn' }), /`yarn test` after each task/);
 assert.match(brief, /`npm test` after each task/, 'npm stays the default');
 assert.ok(!claude.includes('--max-budget-usd'), 'no cap unless given');
+{ // A Python or Gradle project's own test tools, on top of the defaults; nothing for a Node project.
+  const toolsOf = kinds => agentCommand({ agent: 'claude', kinds })[agentCommand({ agent: 'claude', kinds }).indexOf('--allowedTools') + 1].split(',');
+  assert.ok(toolsOf(['python']).includes('Bash(python -m pytest:*)') && toolsOf(['python']).includes('Bash(python -m ruff check:*)'));
+  assert.ok(toolsOf(['gradle']).includes('Bash(./gradlew test)') && !toolsOf(['gradle']).some(t => /gradlew:\*|gradlew [\w]+:\*/.test(t)), 'named tasks, no arguments');
+  assert.deepEqual(toolsOf([]), toolsOf(undefined));
+  assert.ok(!toolsOf([]).some(t => /python|gradlew/.test(t)), 'a Node project gets none');
+  const { parseConfig } = require('../tools/config');
+  for (const t of Object.values(KIND_TOOLS).flat()) assert.deepEqual(parseConfig(JSON.stringify({ claudeTools: [t] }), 'cfg').claudeTools, [t], `the config would accept ${t} too`);
+}
 const capped = agentCommand({ agent: 'claude', usd: 8 });
 assert.equal(capped[capped.indexOf('--max-budget-usd') + 1], '8');
 assert.ok(!agentCommand({ agent: 'codex', model: 'm', usd: 8 }).includes('--max-budget-usd'));
