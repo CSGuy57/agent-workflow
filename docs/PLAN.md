@@ -24,7 +24,7 @@ One private repo holds the multi-agent workflow that Daniel's projects share, so
 
 ## Rules for this repo
 
-- Releases are tags; projects pin a tag and upgrade deliberately (Renovate-style PR or `agent-workflow upgrade`).
+- Projects pin a full commit SHA and upgrade through the bump pull request the Bump adopters workflow opens on every push to main (README, "Keeping projects up to date"); none merges by itself.
 - A tool change that would break a project's `agent-workflow.json` is a major version.
 - No secrets in the repo; keys stay in each machine's environment.
 

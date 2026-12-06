@@ -3,7 +3,7 @@
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
-const TOOLS = { dispatch: 'dispatch.js', review: 'review-diff.js', status: 'status.js', usage: 'usage.js', quality: 'quality.js', rules: 'rules.js', init: 'init.js', gate: 'gate.js', gradle: 'gradle.js' };
+const TOOLS = { dispatch: 'dispatch.js', review: 'review-diff.js', status: 'status.js', usage: 'usage.js', quality: 'quality.js', rules: 'rules.js', init: 'init.js', gate: 'gate.js', gradle: 'gradle.js', bump: 'bump.js' };
 const [name, ...args] = process.argv.slice(2);
 if (!name || !Object.hasOwn(TOOLS, name)) {
   const help = !name || name === '-h' || name === '--help';

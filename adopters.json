@@ -1,0 +1,9 @@
+{
+  "comment": "Projects that pin agent-workflow. On every push to main, .github/workflows/bump-adopters.yml opens or updates a bump pull request in each (tools/bump.js).",
+  "repos": [
+    "MRT3216/missoula-robotics-sponsors",
+    "MRT3216/Battery-Tracker",
+    "MRT3216/team-website",
+    "MRT3216/frc-log-tools"
+  ]
+}
