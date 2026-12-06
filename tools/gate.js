@@ -72,16 +72,21 @@ function pinChange(baseText, headText) {
 }
 const pinOnly = (baseText, headText) => !!pinChange(baseText, headText);
 
-// A lockfile diff (git diff text) that changes only the agent-workflow entry: every added or removed line names the
-// pin's repo and its old or new commit (a package's own "version" line may change with it). Anything else, such as
-// another package's resolved URL or integrity hash, is not part of a bump.
+// A lockfile diff (git diff text) that changes only the agent-workflow entry's commit: each removed line, with the old
+// commit swapped for the new one, comes back as an added line, and nothing else is added. Integrity hashes on lines that
+// name the pin's repo and commit, and "version" lines, may differ (a new commit has a new tarball and may have a new
+// version); any other change, such as another download host or another package, is not part of a bump.
 function lockOnlyPin(diffText, change) {
-  if (!change || /^Binary files /m.test(String(diffText || ''))) return false;   // bun.lockb: nothing to check, so not a bump
-  const lines = String(diffText || '').split(/\r?\n/).filter(l => /^[+-]/.test(l) && !/^(\+\+\+|---)( |$)/.test(l));
-  return lines.every(l => {
-    const t = l.toLowerCase();
-    return (t.includes(change.repo) && (t.includes(change.from) || t.includes(change.to))) || /^[+-]\s*"version": "[\w.+-]+",?$/.test(l);
-  });
+  const text = String(diffText || '');
+  if (!change || /^Binary files /m.test(text)) return false;   // bun.lockb: nothing to check, so not a bump
+  const lines = text.split(/\r?\n/).filter(l => /^[+-]/.test(l) && !/^(\+\+\+|---)( |$)/.test(l));
+  const norm = l => {
+    let t = l.slice(1).split(change.from).join(change.to);
+    if (t.toLowerCase().includes(change.repo) && t.includes(change.to)) t = t.replace(/(integrity["']?:\s*["']?)[\w+/=-]+/g, '$1*');
+    return t.replace(/^(\s*"version": )"[\w.+-]+"(,?)$/, '$1"*"$2');
+  };
+  const removed = lines.filter(l => l[0] === '-').map(norm).sort(), added = lines.filter(l => l[0] === '+').map(norm).sort();
+  return isDeepStrictEqual(removed, added);
 }
 
 // The rules file's two versions differ only inside the shared rules block.
@@ -240,15 +245,18 @@ function main(argv) {
       ci = ciState(runs, statuses, hasWorkflows);
     }
     const at = (ref, f) => { const r = git('show', `${ref}:${f}`); return r.status === 0 ? r.stdout : ''; };
+    // What the branch changed is compared with where it started (the merge base, as the file list is); the tier comes
+    // from the base branch as it is now.
+    const mb = git('merge-base', baseSha, head).stdout.trim() || baseSha;
     const basePlan = at(baseSha, cfg.planFile);
     const tier = tierOf(o, root, !pr || pr.head.ref === branchNow, basePlan);
-    const tiersLowered = files.includes(cfg.planFile) ? loweredTiers(basePlan, at(head, cfg.planFile)) : [];
+    const tiersLowered = files.includes(cfg.planFile) ? loweredTiers(at(mb, cfg.planFile), at(head, cfg.planFile)) : [];
     // A bump moves the pin (package.json, nothing else there), its lockfile entry (nothing else there) and the
     // rules file's shared block (nothing outside it).
-    const change = files.includes('package.json') ? pinChange(at(baseSha, 'package.json'), at(head, 'package.json')) : null;
+    const change = files.includes('package.json') ? pinChange(at(mb, 'package.json'), at(head, 'package.json')) : null;
     const bump = isBump(pr ? pr.head.ref : branchNow, files, cfg.agentsFile) && !!change &&
       files.filter(f => LOCKFILES.test(f)).every(f => lockOnlyPin(git('diff', '--no-renames', `${baseSha}...${head}`, '--', f).stdout, change)) &&
-      (!files.includes(cfg.agentsFile) || sameOutsideBlock(show(baseSha), show(head)));
+      (!files.includes(cfg.agentsFile) || sameOutsideBlock(show(mb), show(head)));
     const result = decide({ files, codeFiles, tier, review, reviewHighRisk: !!(record && record.highRisk), rulesChanged, ci, pr: !!pr, bump,
       extraOwnerPaths: cfg.ownerReviewPaths, tiersLowered, agentsFile: cfg.agentsFile });
     let merged = null;

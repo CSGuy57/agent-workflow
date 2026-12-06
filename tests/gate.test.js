@@ -51,6 +51,8 @@ assert.ok(!lockOnlyPin(`${npmLock}-      "integrity": "sha512-aaa",\n+      "int
 assert.ok(!lockOnlyPin(npmLock.replace(`CSGuy57/agent-workflow.git#${NEW}`, `someone/agent-workflow.git#${'c'.repeat(40)}`), change), 'the lockfile resolves to another repo');
 assert.ok(!lockOnlyPin('Binary files a/bun.lockb and b/bun.lockb differ\n', change));
 assert.ok(!lockOnlyPin(npmLock, null), 'no pin change in package.json: a lockfile-only bump is not a bump');
+assert.ok(!lockOnlyPin(npmLock.replace(`git+ssh://git@github.com/CSGuy57/agent-workflow.git#${NEW}`, `https://evil.example/csguy57/agent-workflow/${NEW}.tgz`), change), 'another download host');
+assert.ok(!lockOnlyPin(`${npmLock}+    "node_modules/x": {"resolved":"https://evil/x.tgz","note":"csguy57/agent-workflow ${NEW}"},\n`, change), 'an extra entry naming the repo');
 const agents = (mine, shared) => `# Mine\n\n${mine}\n\n${BEGIN}\n${shared}\n${END}\n`;
 assert.ok(sameOutsideBlock(agents('a', 'old'), agents('a', 'new')), 'only the shared block changed');
 assert.ok(!sameOutsideBlock(agents('High-risk: auth.', 's'), agents('High-risk: nothing.', 's')), 'the project rules changed');
@@ -161,6 +163,20 @@ g = gate('--review', 'clear');
 assert.equal(g.status, EXIT.owner, 'a renamed settings file');
 assert.match(g.out.reasons[0], /agent-workflow\.json/);
 sh(work, 'reset', '-q', '--hard', 'HEAD~1');
+
+// A bump branch: only the pin's commit moves in package.json; anything more needs a review.
+const pin = sha => JSON.stringify({ name: 'p', devDependencies: { 'agent-workflow': `github:CSGuy57/agent-workflow#${sha}` } }, null, 2) + '\n';
+sh(work, 'checkout', '-q', 'main'); commit('package.json', pin('a'.repeat(40))); sh(work, 'push', '-q', 'origin', 'HEAD:main');
+sh(work, 'checkout', '-qb', 'agent-workflow/bump');
+commit('package.json', pin('b'.repeat(40)));
+g = gate();
+assert.equal(g.out.bump, true, g.err);
+assert.deepEqual(g.out.reasons, ['there is no pull request yet'], 'a pin-only bump needs no review');
+commit('package.json', pin('b'.repeat(40)).replace('"name": "p",', '"name": "p",\n  "scripts": { "postinstall": "node x.js" },'));
+g = gate();
+assert.equal(g.out.bump, false, 'a script added on the bump branch');
+assert.ok(g.out.reasons.includes('no review is recorded for this commit'));
+sh(work, 'checkout', '-q', 'claude/x');
 
 assert.equal(gate('--tier', 'high-risk', '--review', 'clear').status, EXIT.owner);
 assert.equal(gate('--tier', 'nope').status, 2);
