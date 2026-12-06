@@ -47,9 +47,9 @@ assert.match(found, /7\.0 review comments per PR/);
 assert.match(found, /codex's merged PRs stay clean 100% .* claude's 0%/);
 assert.match(qualityFindings(mk('codex', 'standard', 4))[0], /No change suggested/);
 assert.match(qualityReport(outcomes, { 150: 50000 }), /\| codex \| standard \| 4 \| 4 \| 0\.0 \| 1\.0 \| 0 \| 0 \| 50k \|/);
-console.log('quality tests: passed');
-
 // A dispatched lettered phase's PR title starts with its name.
 assert.equal(phaseOf('W1 (codex)'), 'W1');
 assert.equal(phaseOf('Phase 74a (codex, backup)'), '74a');
 assert.equal(phaseOf('Fix the website'), null);
+assert.equal(phaseOf('V2 page polish'), null, 'only the dispatched title shape');
+console.log('quality tests: passed');

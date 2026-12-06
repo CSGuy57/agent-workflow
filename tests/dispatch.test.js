@@ -91,6 +91,9 @@ assert.equal(phaseEntry('* **W1. a**\n* **W2. b** **Tier:** high-risk.', 'W1'), 
 assert.equal(phaseEntry('**W1. a**\n**W2. b** **Tier:** high-risk.', 'W1'), null, 'another bold phase starts the next entry');
 assert.equal(phaseEntry('**W2. b.** See **W1. Scaffold.** **Tier:** high-risk.\n\n**W1. Scaffold.** **Tier:** light.', 'W1').tier, 'light', 'a mention inside another entry is not W1\'s entry');
 assert.equal(phaseEntry('- [ ] **W4. CMS.** Pages CMS.\n  **Agent:** Codex. **Tier:** standard.', 'W4').tier, 'standard', 'a list item\'s continuation line');
+assert.deepEqual(phaseEntry('**W1. a.** x\n**Agent:** Codex / Claude\n**Tier:** light', 'W1').agents, { primary: 'codex', fallback: 'claude' }, 'an Agent line with no period');
+assert.deepEqual(phaseEntry('## Phase 9\n**Tier:** light\n**Agent:** Codex / Claude\n## Phase 10', '9').agents, { primary: 'codex', fallback: 'claude' }, 'an Agent line after the Tier line');
+assert.equal(phaseEntry('## Phase 9\n**Tier:** light\n## Phase 10\n**Agent:** Codex', '9').agents, null, 'not the next section\'s');
 assert.equal(phaseLabel('68'), 'Phase 68'); assert.equal(phaseLabel('W1'), 'W1');
 assert.match(buildBrief({ agent: 'codex', phase: 'W1', tier: 'standard', branch: 'codex/phasew1', pr: 1 }), /^# Dispatched task: W1 \(codex[\s\S]*only the \*\*W1\*\* section/);
 assert.match(workMessage({ agent: 'codex', phase: 'W1', started: 'x' }, '**Done:** W1: scaffold the site.'), /^W1: scaffold the site\n/);
@@ -131,6 +134,14 @@ assert.equal(runEnv({ agent: 'claude', account: 'teachers' }, { CLAUDE_CONFIG_DI
 assert.equal(runEnv({ agent: 'claude', account: 'personal' }, { CLAUDE_CONFIG_DIR: 'x' }).CLAUDE_CONFIG_DIR, undefined);
 assert.equal(runEnv({ agent: 'codex', account: 'teachers' }, {}).CLAUDE_CONFIG_DIR, undefined);
 assert.equal(runEnv({ agent: 'codex' }, {}).GIT_CONFIG_PARAMETERS, GIT_QUIET);
+{ // A Python worktree's .venv is active for the agent.
+  const wt = fs.mkdtempSync(path.join(os.tmpdir(), 'aw-venv-'));
+  assert.equal(runEnv({ agent: 'codex' }, { PATH: '/usr/bin' }, wt).VIRTUAL_ENV, undefined, 'no .venv: nothing added');
+  fs.mkdirSync(path.join(wt, '.venv'));
+  const env = runEnv({ agent: 'codex' }, { PATH: '/usr/bin' }, wt);
+  assert.equal(env.VIRTUAL_ENV, path.join(wt, '.venv'));
+  assert.equal(env.GIT_CONFIG_PARAMETERS, GIT_QUIET);
+}
 // It bills Teachers only when that folder is signed in to another organization than the personal one.
 const authAs = (teachers, personal) => dir => dir ? teachers : personal;
 assert.deepEqual(checkAccount('personal', () => { throw new Error('not asked'); }), { ok: true });

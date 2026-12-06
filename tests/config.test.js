@@ -127,3 +127,7 @@ for (const f of fs.readdirSync(path.join(__dirname, '..', 'tools')).filter(f => 
   assert.doesNotMatch(src, /origin\/main\b|'main'|base=main/, `${f} hard-codes main; use config().baseBranch`);
 }
 console.log('config baseBranch tests: passed');
+
+// pythonExtras: extras' names only.
+assert.deepEqual(parseConfig('{ "pythonExtras": ["dev", "dashboard"] }', 'cfg').pythonExtras, ['dev', 'dashboard']);
+assert.throws(() => parseConfig('{ "pythonExtras": ["dev] -r http://x"] }', 'cfg'), /an extra's name/);

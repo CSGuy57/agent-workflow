@@ -23,6 +23,7 @@ const usage = require('./usage');
 const { config } = require('./config');
 const { packageManager, command } = require('./pm');
 const { phaseEntry, phaseLabel, PHASE_ID } = require('./plan');
+const { setupSteps, withVenv, VENV } = require('./project');
 
 const AGENTS = ['codex', 'antigravity', 'claude'];
 const TIERS = ['light', 'standard', 'high-risk'];
@@ -344,8 +345,9 @@ function killTree(pid) {
 
 // The agent's environment: gc off, and for Claude the named account's settings folder (the default one otherwise,
 // even if this shell had another set).
-function runEnv(info, base = process.env) {
-  const env = { ...base, GIT_CONFIG_PARAMETERS: GIT_QUIET };
+// dir: the worktree, whose .venv (a Python project's) is made active.
+function runEnv(info, base = process.env, dir = null) {
+  const env = { ...(dir ? withVenv(base, dir, WINDOWS) : base), GIT_CONFIG_PARAMETERS: GIT_QUIET };
   delete env.CLAUDE_CONFIG_DIR;
   if (info.agent === 'claude' && info.account && ACCOUNTS[info.account]) env.CLAUDE_CONFIG_DIR = ACCOUNTS[info.account];
   return env;
@@ -360,7 +362,7 @@ function watch(dir) {
   const out = fs.openSync(path.join(box, 'log.txt'), 'a');
   const script = path.join(box, WINDOWS ? 'run.cmd' : 'run.sh');
   const child = spawn(WINDOWS ? 'cmd.exe' : 'sh', WINDOWS ? ['/d', '/c', script] : [script],
-    { cwd: dir, detached: !WINDOWS, stdio: ['ignore', out, out], windowsHide: true, env: runEnv(info) });
+    { cwd: dir, detached: !WINDOWS, stdio: ['ignore', out, out], windowsHide: true, env: runEnv(info, process.env, dir) });
   note(`started pid ${child.pid}, deadline ${info.deadline}`);
   const timer = setTimeout(() => {
     fs.writeFileSync(path.join(box, 'timedout.txt'), new Date().toISOString());
@@ -432,7 +434,7 @@ function main(argv) {
   };
   const planText = () => fs.readFileSync(path.join(top, config().planFile), 'utf8');
   const pm = packageManager(top);
-  const pmTest = cwd => spawnSync(...command(pm.test, WINDOWS), { cwd, encoding: 'utf8', windowsHide: true });
+  const pmTest = cwd => spawnSync(...command(pm.test, WINDOWS), { cwd, encoding: 'utf8', windowsHide: true, env: withVenv(process.env, cwd, WINDOWS) });
   const prFor = branch => JSON.parse(gh(['api', `repos/${remote.owner}/${remote.repo}/pulls?state=open&per_page=100`]))
     .find(p => p.head && p.head.ref === branch);
 
@@ -558,7 +560,7 @@ function main(argv) {
   const busyText = busy && `${busy.t.branch} is still running (started ${busy.s.started}): one dispatched run at a time.`;
   if (o['dry-run']) {
     console.log(`${busyText ? `Would refuse: ${busyText}\n` : ''}${acct.error ? `Would refuse: ${acct.error}\n` : ''}` +
-      `Would use ${dir} on ${branch}${existing ? ' (existing worktree)' : ` (installed with ${pm.install.join(' ')})`} from ${first ? `${first.branch}'s last commit (${base.slice(0, 7)})` : base}, ` +
+      `Would use ${dir} on ${branch}${existing ? ' (existing worktree)' : ` (installed with ${[pm.install, ...setupSteps(top, { extras: config().pythonExtras, windows: WINDOWS }).map(x => x.words)].map(w => w.join(' ')).join(', then ')})`} from ${first ? `${first.branch}'s last commit (${base.slice(0, 7)})` : base}, ` +
       `claim it with a draft PR${first ? ` and close ${first.branch}'s PR #${first.run.pr}` : ''}, ` +
       `and run${account ? ` on the ${account} Claude account` : ''}${effort ? `, effort ${effort}` : ''}, stopped after ${minutes} minutes${agent === 'claude' ? ` or $${usd}` : ''}:\n  ${words.map(quote).join(' ')}\n`);
     return console.log(brief(null));
@@ -578,11 +580,20 @@ function main(argv) {
     const install = packageManager(dir);
     const ci = spawnSync(...command(install.install, WINDOWS), { cwd: dir, stdio: 'inherit' });
     if (ci.status !== 0) throw new Error(`${install.install.join(' ')} failed in the new worktree.`);
+    // A Python or Gradle project's own setup (tools/project.js): a .venv with the project installed, or a Gradle build.
+    for (const step of setupSteps(dir, { extras: config().pythonExtras, windows: WINDOWS })) {
+      console.log(`Setting up ${step.what}: ${step.words.join(' ')}`);
+      const r = spawnSync(...command(step.words, WINDOWS), { cwd: dir, stdio: 'inherit' });
+      if (r.status !== 0) throw new Error(`${step.words.join(' ')} failed in the new worktree.`);
+    }
   }
   // .dispatch/ stays out of every worktree's commits (info/exclude is shared by all worktrees).
   const exclude = path.join(gitDir, 'info', 'exclude');
   fs.mkdirSync(path.dirname(exclude), { recursive: true });
-  if (!(fs.existsSync(exclude) ? fs.readFileSync(exclude, 'utf8') : '').split(/\r?\n/).includes('.dispatch/')) fs.appendFileSync(exclude, '\n.dispatch/\n');
+  // So does a Python project's .venv, which dispatch makes even where the project does not ignore it.
+  for (const entry of ['.dispatch/', `${VENV}/`]) {
+    if (!(fs.existsSync(exclude) ? fs.readFileSync(exclude, 'utf8') : '').split(/\r?\n/).includes(entry)) fs.appendFileSync(exclude, `\n${entry}\n`);
+  }
 
   // Claim: the first commit is pushed and a draft PR opened before the agent starts (AGENTS.md, Claim work).
   if (!git(dir, 'log', '--oneline', `origin/${config().baseBranch}..HEAD`)) git(dir, 'commit', '--allow-empty', '-q', '-m', `Claim ${phaseLabel(phase)} (dispatched to ${agent})`);
