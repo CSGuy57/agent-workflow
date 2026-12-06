@@ -72,20 +72,20 @@ function pinChange(baseText, headText) {
 }
 const pinOnly = (baseText, headText) => !!pinChange(baseText, headText);
 
-// A lockfile diff (git diff text) that changes only the agent-workflow entry's commit: each removed line, with the old
-// commit swapped for the new one, comes back as an added line, and nothing else is added. Integrity hashes on lines that
-// name the pin's repo and commit, and "version" lines, may differ (a new commit has a new tarball and may have a new
-// version); any other change, such as another download host or another package, is not part of a bump.
+// A lockfile diff (git diff text) that changes only the agent-workflow entry's commit. Every removed and added line
+// names the pin's repo and its old or new commit, and the removed lines, in order with the old commit swapped for the
+// new one, are the added lines (an integrity hash on those lines may differ: a new commit has a new tarball). Anything
+// else, such as another download host, another package or a version line, is not part of a bump and needs a review.
 function lockOnlyPin(diffText, change) {
   const text = String(diffText || '');
   if (!change || /^Binary files /m.test(text)) return false;   // bun.lockb: nothing to check, so not a bump
-  const lines = text.split(/\r?\n/).filter(l => /^[+-]/.test(l) && !/^(\+\+\+|---)( |$)/.test(l));
-  const norm = l => {
-    let t = l.slice(1).split(change.from).join(change.to);
-    if (t.toLowerCase().includes(change.repo) && t.includes(change.to)) t = t.replace(/(integrity["']?:\s*["']?)[\w+/=-]+/g, '$1*');
-    return t.replace(/^(\s*"version": )"[\w.+-]+"(,?)$/, '$1"*"$2');
-  };
-  const removed = lines.filter(l => l[0] === '-').map(norm).sort(), added = lines.filter(l => l[0] === '+').map(norm).sort();
+  const all = text.split(/\r?\n/), first = all.findIndex(l => l.startsWith('@@'));
+  if (first < 0) return false;
+  const lines = all.slice(first).filter(l => /^[+-]/.test(l));
+  const names = l => { const t = l.toLowerCase(); return t.includes(change.repo) && (t.includes(change.from) || t.includes(change.to)); };
+  if (!lines.length || !lines.every(names)) return false;
+  const norm = l => l.slice(1).split(change.from).join(change.to).replace(/(integrity["']?:\s*["']?)[\w+/=-]+/g, '$1*');
+  const removed = lines.filter(l => l[0] === '-').map(norm), added = lines.filter(l => l[0] === '+').map(norm);
   return isDeepStrictEqual(removed, added);
 }
 
