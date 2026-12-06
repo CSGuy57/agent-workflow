@@ -23,7 +23,7 @@ const usage = require('./usage');
 const { config } = require('./config');
 const { packageManager, command } = require('./pm');
 const { phaseEntry, phaseLabel, PHASE_ID } = require('./plan');
-const { setupSteps, withVenv, VENV } = require('./project');
+const { setupSteps, withVenv, projectKinds, VENV } = require('./project');
 
 const AGENTS = ['codex', 'antigravity', 'claude'];
 const TIERS = ['light', 'standard', 'high-risk'];
@@ -86,7 +86,15 @@ const GIT_QUIET = "'gc.auto'='0' 'maintenance.auto'='false'";
 const CLAUDE_TOOLS = ['Edit(./**)', 'Write(./**)', 'Read', 'Glob', 'Grep', 'Bash(npm test)', 'Bash(git status:*)', 'Bash(git diff:*)',
   'Bash(git log:*)', 'Bash(git add:*)', 'Bash(git commit:*)'];
 // The project adds its own named scripts in agent-workflow.json (`claudeTools`), never a bare `node` or `npm run`.
-const claudeTools = (pm = 'npm') => [...CLAUDE_TOOLS.map(t => t === 'Bash(npm test)' ? `Bash(${pm} test)` : t), ...config().claudeTools];
+// A Python or Gradle project (tools/project.js) also lets it run its test and lint tools directly: pytest and ruff
+// through the worktree's own python (its .venv is first on PATH), and named Gradle wrapper tasks with no arguments.
+// No new power: it can already edit and run the project's tests (tools/config.js, SAFE_TOOL).
+const KIND_TOOLS = {
+  python: ['Bash(python -m pytest)', 'Bash(python -m pytest:*)', 'Bash(python -m ruff check:*)', 'Bash(python -m ruff format:*)'],
+  gradle: ['Bash(./gradlew build)', 'Bash(./gradlew test)', 'Bash(./gradlew check)', 'Bash(./gradlew spotlessApply)']
+};
+const claudeTools = (pm = 'npm', kinds = []) => [...CLAUDE_TOOLS.map(t => t === 'Bash(npm test)' ? `Bash(${pm} test)` : t),
+  ...kinds.flatMap(k => KIND_TOOLS[k] || []), ...config().claudeTools];
 
 
 function checkInputs({ agent, phase, topic, tier }) {
@@ -213,7 +221,7 @@ Your commands run in a sandbox (PowerShell): no network, no writes outside this 
 }
 
 // The agent's command line, as the words of a launcher script line.
-function agentCommand({ agent, model, usd, effort, pm = 'npm' }) {
+function agentCommand({ agent, model, usd, effort, pm = 'npm', kinds = [] }) {
   const eff = effort && EFFORT_ARGS[agent] ? EFFORT_ARGS[agent](effort) : [];
   if (agent === 'codex') {
     // workspace-write: edits and commands inside the worktree only, network off; no git writes (AGENT_COMMITS).
@@ -223,7 +231,7 @@ function agentCommand({ agent, model, usd, effort, pm = 'npm' }) {
   if (agent === 'claude') {
     // --output-format json: one result object with token usage and cost (read by tools/usage.js).
     // --max-budget-usd: the run's spend cap (LIMITS). The account is the watchdog's CLAUDE_CONFIG_DIR (run.json).
-    return ['claude', '-p', '--permission-mode', 'acceptEdits', '--allowedTools', claudeTools(pm).join(','), '--output-format', 'json',
+    return ['claude', '-p', '--permission-mode', 'acceptEdits', '--allowedTools', claudeTools(pm, kinds).join(','), '--output-format', 'json',
       ...(usd ? ['--max-budget-usd', String(usd)] : []), ...(model ? [MODEL_FLAG.claude, model] : []), ...eff, PROMPT];
   }
   // Antigravity CLI: permissions from .dispatch/agy-settings.json (AGY_SETTINGS), one JSON result with usage.
@@ -552,7 +560,7 @@ function main(argv) {
   const usd = LIMITS[tier].usd;
   const read = readText ? readText.split(',').map(f => f.trim()).filter(Boolean) : [];
   const brief = prNumber => buildBrief({ agent, phase, tier, branch, pr: prNumber, note, minutes, read, takeover, pm: pm.name });
-  const words = agentCommand({ agent, model: picked.model, usd, effort, pm: pm.name });
+  const words = agentCommand({ agent, model: picked.model, usd, effort, pm: pm.name, kinds: projectKinds(top) });
   // The account a Claude run bills, checked before anything is pushed.
   const acct = account ? checkAccount(account) : { ok: true };
   // One run at a time (Phase 78, 3), across every worktree.
@@ -641,5 +649,5 @@ if (require.main === module) {
   catch (error) { console.error(error.message); process.exitCode = 1; }
 }
 
-module.exports = { AGY_SETTINGS, ROLES, ACCOUNTS, EFFORT_ARGS, phaseRole, proposeRun, describeRun, takeoverNotes, checkAccount, runEnv, usageRecord, AGENTS, PROMPT, CLAUDE_TOOLS, claudeTools, MODELS, MODEL_FLAG, LIMITS, GIT_QUIET, AGENT_COMMITS, pickModel, checkInputs, buildBrief,
+module.exports = { AGY_SETTINGS, ROLES, ACCOUNTS, EFFORT_ARGS, phaseRole, proposeRun, describeRun, takeoverNotes, checkAccount, runEnv, usageRecord, AGENTS, PROMPT, CLAUDE_TOOLS, KIND_TOOLS, claudeTools, MODELS, MODEL_FLAG, LIMITS, GIT_QUIET, AGENT_COMMITS, pickModel, checkInputs, buildBrief,
   workMessage, agentCommand, launcherScript, runState, clearStaleLock, startWatch, quote };

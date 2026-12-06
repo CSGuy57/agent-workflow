@@ -44,7 +44,8 @@ ok(isGeneratedPath('convex/_generated/api.d.ts') && isGeneratedPath('convex/_gen
 ok(isGeneratedPath('src/a/b/c.gen.ts'), 'a glob entry');
 ok(!isGeneratedPath('convex/schema.ts') && !isGeneratedPath('src/a.ts'), 'only what the entries name');
 ok(!isGeneratedPath('agent-workflow.json'), 'the config is always reviewed');
-ok(isGeneratedPath('.gradle/8.5/x.bin') && isGeneratedPath('src/pkg/__pycache__/a.cpython-312.pyc') && isGeneratedPath('src/x.egg-info/PKG-INFO') && isGeneratedPath('gradle/wrapper/gradle-wrapper.jar'), 'Python and Gradle build output');
+ok(isGeneratedPath('.gradle/8.5/x.bin') && isGeneratedPath('src/pkg/__pycache__/a.cpython-312.pyc') && isGeneratedPath('src/x.egg-info/PKG-INFO') && isGeneratedPath('sub/.gradle/x') && isGeneratedPath('pkg/.venv/lib/x.py'), 'Python and Gradle build output, nested too');
+ok(!isGeneratedPath('gradle/wrapper/gradle-wrapper.jar') && !isGeneratedPath('gradle/wrapper/gradle-wrapper.properties'), 'the Gradle wrapper runs on every build: reviewed');
 ok(!isGeneratedPath('build.gradle') && !isGeneratedPath('src/main/java/frc/robot/Robot.java') && !isGeneratedPath('pyproject.toml'), 'their sources are reviewed');
 ok(isGeneratedPath('package-lock.json') && isGeneratedPath('pnpm-lock.yaml'), 'lockfiles stay skipped when generatedPaths replaces the default list');
 setConfig(loadConfig(path.join(__dirname, 'fixtures', 'project')));

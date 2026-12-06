@@ -14,7 +14,9 @@ const GRADLE_MARKERS = ['gradlew', 'build.gradle', 'build.gradle.kts'];
 const DEFAULT_EXTRAS = ['dev', 'test', 'tests'];
 const VENV = '.venv';
 // Files a review always skips in these projects: build output and caches, never written by hand.
-const GENERATED = ['.gradle/', '.venv/', '**/__pycache__/**', '**/*.egg-info/**', '**/*.pyc', 'gradle/wrapper/gradle-wrapper.jar'];
+// Not the Gradle wrapper (gradle/wrapper/): it runs on every build, so a change to it is reviewed, and the gate
+// stops it for the owner.
+const GENERATED = ['**/.gradle/**', '**/.venv/**', '**/__pycache__/**', '**/*.egg-info/**', '**/*.pyc'];
 
 const has = (dir, f) => fs.existsSync(path.join(dir, f));
 function projectKinds(dir) {

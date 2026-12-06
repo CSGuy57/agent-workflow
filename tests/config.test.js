@@ -48,13 +48,15 @@ assert.throws(parse('{ "__proto__": {} }'), /unknown key/, 'inherited names are 
 for (const p of ['/etc/x', '../x', 'a/../../x', 'C:\\x', '']) assert.throws(parse(JSON.stringify({ agentsFile: p })), /relative path inside the project/, `agentsFile ${p}`);
 assert.throws(parse('{ "sopDocs": ["../x.md"] }'), /relative path/);
 assert.deepEqual(parseConfig('{ "generatedPaths": ["./dist-assets\\\\bundle.js"] }', 'cfg').generatedPaths, ['dist-assets/bundle.js'], 'entries are normalised like changed paths');
-for (const t of ['Bash', 'Bash(*)', 'Bash(node:*)', 'Bash(npm run)', 'Bash(npm run x; rm -rf ~)', 'Bash(npm run `x`)', 'Bash(npm run $X)', 'Bash(npm run a,b)', 'Bash(npm run "x")', 'Bash(node a.js %PATH%)', 'Read'])
+for (const t of ['Bash', 'Bash(*)', 'Bash(node:*)', 'Bash(npm run)', 'Bash(npm run x; rm -rf ~)', 'Bash(npm run `x`)', 'Bash(npm run $X)', 'Bash(npm run a,b)', 'Bash(npm run "x")', 'Bash(node a.js %PATH%)', 'Read',
+  'Bash(python:*)', 'Bash(python -m pip:*)', 'Bash(python -m pytest x; rm -rf ~)', 'Bash(./gradlew:*)', 'Bash(./gradlew test --init-script x)', 'Bash(./gradlew test:*)', 'Bash(gradle test)', 'Bash(./gradlew --scan)', 'Bash(./gradlew -q)'])
   assert.throws(parse(JSON.stringify({ claudeTools: [t] })), /claudeTools entry/, `rejects ${t}`);
 // pnpm and yarn: their run form, or the shorthand for a script exactly; never one of their own commands.
 for (const t of ['Bash(pnpm exec)', 'Bash(pnpm dlx:*)', 'Bash(pnpm typecheck:*)', 'Bash(pnpm install)', 'Bash(yarn add)', 'Bash(pnpm publish)',
   'Bash(bun typecheck)', 'Bash(pnpm x)', 'Bash(pnpm run)', 'Bash(pnpm)'])
   assert.throws(parse(JSON.stringify({ claudeTools: [t] })), /claudeTools entry/, `rejects ${t}`);
-for (const t of ['Bash(npm run test:*)', 'Bash(npm run build-page)', 'Bash(node tools/build.js)', 'Bash(pnpm run lint)', 'Bash(pnpm run test:*)', 'Bash(pnpm typecheck)', 'Bash(yarn build)', 'Bash(bun run lint)'])
+for (const t of ['Bash(npm run test:*)', 'Bash(npm run build-page)', 'Bash(node tools/build.js)', 'Bash(pnpm run lint)', 'Bash(pnpm run test:*)', 'Bash(pnpm typecheck)', 'Bash(yarn build)', 'Bash(bun run lint)',
+  'Bash(python -m pytest:*)', 'Bash(python -m ruff check:*)', 'Bash(python -m ruff format)', 'Bash(./gradlew test)', 'Bash(./gradlew simulateJava)'])
   assert.deepEqual(parseConfig(JSON.stringify({ claudeTools: [t] }), 'cfg').claudeTools, [t], `accepts ${t}`);
 
 // generatedPaths: a file, a folder (with or without its slash) or a glob; never one that skips everything.
