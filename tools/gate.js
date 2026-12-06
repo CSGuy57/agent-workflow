@@ -19,7 +19,7 @@ const { parseArgs } = require('node:util');
 const { spawnSync } = require('node:child_process');
 const { config, setConfig, parseConfig, matchesAny } = require('./config');
 const { BEGIN, END } = require('./rules');
-const { phaseEntry, TIERS } = require('./plan');
+const { phaseEntry, phaseLabel, TIERS } = require('./plan');
 
 // Paths every project's owner reviews, whatever the tier: CI and deploys, releases, secrets, and the settings that
 // decide what agents may do (this gate's own config included).
@@ -97,7 +97,7 @@ function tierOf(o, top, ownBranch) {
     let plan = '';
     try { plan = fs.readFileSync(path.join(top, config().planFile), 'utf8'); } catch { /* no plan */ }
     const entry = phaseEntry(plan, o.phase);
-    if (!entry) throw new Error(`Phase ${o.phase} has no tier in ${config().planFile}; pass --tier.`);
+    if (!entry) throw new Error(`${phaseLabel(o.phase)} has no tier in ${config().planFile}; pass --tier.`);
     return entry.tier;
   }
   if (!ownBranch) return null;

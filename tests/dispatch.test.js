@@ -8,6 +8,7 @@ const path = require('node:path');
 const { AGY_SETTINGS, PROMPT, MODELS, MODEL_FLAG, LIMITS, GIT_QUIET, AGENT_COMMITS, pickModel, checkInputs, buildBrief, workMessage, agentCommand, launcherScript,
   runState, clearStaleLock, startWatch, quote, ROLES, ACCOUNTS, phaseRole, proposeRun, describeRun, takeoverNotes, checkAccount, runEnv,
   usageRecord } = require('../tools/dispatch');
+const { phaseEntry, phaseLabel } = require('../tools/plan');
 
 // The encoding check (tests/encoding.js) catches UTF-8 read as Windows-1252, and leaves real text alone.
 const { MOJIBAKE } = require('./encoding');
@@ -58,6 +59,34 @@ assert.deepEqual(phaseRole(HEADING_PLAN, '5'), { kind: 'high-risk', tier: 'high-
 assert.deepEqual(phaseRole(HEADING_PLAN, '6').tier, 'light', 'a sub-heading is still the phase\'s section');
 assert.match(phaseRole(HEADING_PLAN, '7').error, /has no tier/, 'the next phase\'s Tier line is not this one\'s');
 assert.deepEqual(phaseRole(PLAN + '\n| x | Phase 61: other | Opus |', '61').tier, 'standard', 'the phase list wins over a table');
+// Lettered phases with their title in the bold (team-website's "**W1. Scaffold.**"), a Tier anywhere in the paragraph.
+const LETTER_PLAN = [
+  '## 8. Phases', '',
+  '**W0. Decisions (Dan).** Section 2 answered.', '',
+  '**W1. Scaffold.** Astro, workflows. **Agent:** Claude / Codex. **Tier:** standard.', '',
+  '**W5a. Sponsor feed, tracker side** (in the sponsors repo).',
+  'Per 7a. **Agent:** Codex (owns PR #9) / Antigravity. **Tier:** high-risk.', '',
+  '**W5b. Sponsor feed, site side.** Per 7a. Page only.',
+  '**Tier:** light.', '',
+  '**W8. Cutover** (after Dan\'s yes):', '1. Point DNS.', '',
+  '## 3. Architecture', '**Tier:** high-risk'
+].join('\n');
+assert.deepEqual(phaseRole(LETTER_PLAN, 'W1'), { kind: 'mechanical', tier: 'standard' });
+assert.deepEqual(phaseRole(LETTER_PLAN, 'w1'), { kind: 'mechanical', tier: 'standard' }, 'any case');
+assert.deepEqual(phaseRole(LETTER_PLAN, 'W5a'), { kind: 'high-risk', tier: 'high-risk' }, 'a Tier on a later line of the paragraph');
+assert.deepEqual(phaseRole(LETTER_PLAN, 'W5b'), { kind: 'ui', tier: 'light' });
+assert.match(phaseRole(LETTER_PLAN, 'W0').error, /^W0 has no tier/, 'no Tier: no entry, named by its own label');
+assert.match(phaseRole(LETTER_PLAN, 'W8').error, /has no tier/, 'a numbered list under an entry is not a Tier');
+assert.match(phaseRole(LETTER_PLAN, '3').error, /has no tier/, 'a numbered section heading is not Phase 3');
+assert.match(phaseRole(LETTER_PLAN, 'W5').error, /has no tier/, 'W5 is not W5a');
+assert.deepEqual(phaseEntry(LETTER_PLAN, 'W5a').agents, { primary: 'codex', fallback: 'antigravity' }, 'the Agent line, primary then fallback');
+assert.equal(phaseEntry(LETTER_PLAN, 'W5b').agents, null);
+assert.deepEqual(phaseEntry(PLAN, '61').agents, { primary: 'antigravity', fallback: 'claude' }, 'the sponsors list format too');
+assert.deepEqual(phaseRole('## W2. Export\n**Tier:** standard', 'W2'), { kind: 'mechanical', tier: 'standard' }, 'a lettered heading');
+assert.deepEqual(phaseRole('| 1 | W3: pages | Sonnet |', 'W3'), { kind: 'mechanical', tier: 'standard' }, 'a lettered table row');
+assert.equal(phaseLabel('68'), 'Phase 68'); assert.equal(phaseLabel('W1'), 'W1');
+assert.match(buildBrief({ agent: 'codex', phase: 'W1', tier: 'standard', branch: 'codex/phasew1', pr: 1 }), /^# Dispatched task: W1 \(codex[\s\S]*only the \*\*W1\*\* section/);
+assert.match(workMessage({ agent: 'codex', phase: 'W1', started: 'x' }, '**Done:** W1: scaffold the site.'), /^W1: scaffold the site\n/);
 // The real plan parses: every phase in its list gets a kind.
 assert.match(describeRun('69', proposeRun('design', 'standard')), /Run interactively: claude on the personal account, sonnet, effort high; not dispatched/);
 const realPlan = fs.readFileSync(path.join(__dirname, 'fixtures', 'project', 'docs', 'PLAN.md'), 'utf8');
@@ -127,6 +156,7 @@ assert.deepEqual([rec.kind, rec.account, rec.effort, rec.backup], ['ui', 'teache
 const good = { agent: 'codex', phase: '68', topic: 'phase68', tier: 'standard' };
 checkInputs(good);
 checkInputs({ ...good, agent: 'claude', phase: '74b', tier: 'high-risk' });
+checkInputs({ ...good, phase: 'W5b' });
 assert.throws(() => checkInputs({ ...good, agent: 'gemini' }), /--agent/);
 assert.throws(() => checkInputs({ ...good, phase: 'x' }), /--phase/);
 assert.throws(() => checkInputs({ ...good, topic: 'Phase 68; rm' }), /--topic/);

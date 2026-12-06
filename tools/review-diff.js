@@ -31,7 +31,7 @@ function isGeneratedPath(filePath) {
   if (p === 'agent-workflow.json') return false;   // the review rules are always reviewed
   if (matchesAny(config().generatedPaths, p)) return true;
   if (/(?:^|\/)(?:dist|build)\//.test(p)) return true;
-  if (/(?:^|\/)(?:pnpm-lock\.yaml|bun\.lockb?|npm-shrinkwrap\.json)$/.test(p)) return true;   // lockfiles of every package manager
+  if (/(?:^|\/)(?:package-lock\.json|pnpm-lock\.yaml|bun\.lockb?|npm-shrinkwrap\.json)$/.test(p)) return true;   // lockfiles of every package manager, even when generatedPaths replaces the default list
   return /\.(?:lock|min\.js|min\.css|map|svg)$/i.test(p);
 }
 
