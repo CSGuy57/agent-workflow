@@ -44,6 +44,7 @@ ok(isGeneratedPath('convex/_generated/api.d.ts') && isGeneratedPath('convex/_gen
 ok(isGeneratedPath('src/a/b/c.gen.ts'), 'a glob entry');
 ok(!isGeneratedPath('convex/schema.ts') && !isGeneratedPath('src/a.ts'), 'only what the entries name');
 ok(!isGeneratedPath('agent-workflow.json'), 'the config is always reviewed');
+ok(isGeneratedPath('package-lock.json') && isGeneratedPath('pnpm-lock.yaml'), 'lockfiles stay skipped when generatedPaths replaces the default list');
 setConfig(loadConfig(path.join(__dirname, 'fixtures', 'project')));
 ok(isGeneratedPath('dist/bundle.js'), 'dist/ is generated');
 ok(isGeneratedPath('build/app.css'), 'build/ is generated');

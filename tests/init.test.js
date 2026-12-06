@@ -38,7 +38,8 @@ assert.equal(fs.existsSync(path.join(node, 'agent-workflow.json')), false, '--dr
 const done = init(node, '--ref', SHA);
 assert.equal(done.status, 0);
 const pkg = JSON.parse(read(node, 'package.json'));
-assert.equal(pkg.dependencies['agent-workflow'], `github:CSGuy57/agent-workflow#${SHA}`);
+assert.equal(pkg.devDependencies['agent-workflow'], `github:CSGuy57/agent-workflow#${SHA}`, 'a development tool: pinned in devDependencies');
+assert.equal(pkg.dependencies, undefined, 'no empty dependencies list is added');
 assert.equal(pkg.scripts.status, 'my status', 'an existing script is never overwritten');
 assert.equal(pkg.scripts.review, 'agent-workflow review');
 assert.equal(pkg.scripts.test, 'node tests/smoke.js', 'the project\'s own test command is never replaced');

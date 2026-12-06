@@ -6,7 +6,7 @@ const path = require('node:path');
 
 const DEFAULTS = {
   owner: 'the owner',                                  // who the agents hand questions to ("a question for Dan")
-  planFile: 'docs/PLAN.md',                            // each phase's tier: a phase-list line, a heading's Tier line or a table row (tools/plan.js)
+  planFile: 'docs/PLAN.md',                            // each phase's tier: a phase-list entry (68 or W1), a heading's Tier line or a table row (tools/plan.js)
   agentsFile: 'AGENTS.md',                             // shared rules; its "PR Review Checklist" feeds the reviewer
   handoffFile: 'HANDOFF.md',                           // live-state file agents must not edit
   baseBranch: 'main',                                  // the branch pull requests merge into (`master` in older repos)

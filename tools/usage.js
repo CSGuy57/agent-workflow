@@ -7,6 +7,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
+const { phaseLabel } = require('./plan');
 
 const LOG = 'dispatch-usage.jsonl';
 const REVIEWED = 'dispatch-usage-review.json';
@@ -87,10 +88,10 @@ function findings(records) {
   }
   const highRisk = records.filter(r => r.tier === 'high-risk');
   if (highRisk.length) out.push(`${highRisk.length} high-risk run(s) were dispatched; the procedure keeps high-risk work interactive. Check that this was intended.`);
-  const reasons = records.filter(r => r.blocked).map(r => `- ${r.agent}, Phase ${r.phase}: ${r.blocked}`);
+  const reasons = records.filter(r => r.blocked).map(r => `- ${r.agent}, ${phaseLabel(r.phase)}: ${r.blocked}`);
   if (reasons.length) out.push(`Blocked reasons (a repeated one is a gap in the brief, the phase steps or the setup):\n${reasons.join('\n')}`);
   const failed = records.filter(r => r.state === 'failed' || (r.state === 'done' && r.tests !== 'passed'));
-  if (failed.length >= 2) out.push(`${failed.length} run(s) ended without passing tests and without a BLOCKED.md (${failed.map(r => `${r.agent} Phase ${r.phase}`).join(', ')}). Consider tightening the brief's "npm test before each commit" and "stop when the same test fails twice".`);
+  if (failed.length >= 2) out.push(`${failed.length} run(s) ended without passing tests and without a BLOCKED.md (${failed.map(r => `${r.agent} ${phaseLabel(r.phase)}`).join(', ')}). Consider tightening the brief's "npm test before each commit" and "stop when the same test fails twice".`);
   return out.length ? out : ['No change suggested: every agent and tier with enough runs is finishing cleanly at a similar cost.'];
 }
 

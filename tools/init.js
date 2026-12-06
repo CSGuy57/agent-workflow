@@ -2,7 +2,7 @@
 // Sets a project up for the shared workflow in one step, and is safe to run again (it never overwrites what exists):
 //   agent-workflow.json   created with the owner's name when absent
 //   the rules file        (agentsFile, AGENTS.md by default) created when absent; the shared rules block added or updated
-//   package.json          the agent-workflow dependency (pinned to --ref, a full commit SHA) and the script names, each only
+//   package.json          the agent-workflow devDependency (pinned to --ref, a full commit SHA) and the script names, each only
 //                         when absent; a "test" script only when the project has none (otherwise it says what to add)
 // What it tells you to run next uses the project's package manager (tools/pm.js: npm, pnpm, yarn or bun).
 // Writes only regular files inside the project: a symlink or junction at a destination, or in the folders leading to it,
@@ -61,11 +61,12 @@ function plan(dir, { owner = 'the owner', ref = '' } = {}) {
   const pkgText = read('package.json');
   if (pkgText !== null) {
     const pkg = JSON.parse(pkgText);
-    const next = { ...pkg, scripts: { ...(pkg.scripts || {}) }, dependencies: { ...(pkg.dependencies || {}) } };
+    const next = { ...pkg, scripts: { ...(pkg.scripts || {}) } };
     let changed = false;
-    if (!next.dependencies['agent-workflow'] && !(pkg.devDependencies || {})['agent-workflow']) {
+    // A development tool: pinned in devDependencies, so it never ships with the project's own package.
+    if (!(pkg.dependencies || {})['agent-workflow'] && !(pkg.devDependencies || {})['agent-workflow']) {
       if (!ref) throw new Error('package.json has no agent-workflow dependency: pass --ref SHA (the full commit SHA of the agent-workflow repo to pin).');
-      next.dependencies['agent-workflow'] = `${REPO}#${ref}`; changed = true;
+      next.devDependencies = { ...(pkg.devDependencies || {}), 'agent-workflow': `${REPO}#${ref}` }; changed = true;
     }
     for (const [name, cmd] of Object.entries(SCRIPTS)) if (!(name in next.scripts)) { next.scripts[name] = cmd; changed = true; }
     if (!next.scripts.test) { next.scripts.test = CHECK; changed = true; }
